@@ -39,7 +39,7 @@ const Version = ({ title, m }) => {
 };
 
 // Details of one canonical (SQLite) meal: items, totals, sync state, edit, delete and conflict choice.
-export default function MealDetails({ repo, meal, conflict, pending, onEdit, onClose, children }) {
+export default function MealDetails({ repo, meal, conflict, pending, onEdit, onClose }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const sample = meal.source.kind === 'sample';
@@ -127,8 +127,6 @@ export default function MealDetails({ repo, meal, conflict, pending, onEdit, onC
             <Text style={s.btnText}>Delete</Text>
           </TouchableOpacity>
         </View>
-
-        {children}
 
         <TouchableOpacity style={[s.btn, { backgroundColor: '#111827', marginBottom: 30 }]} onPress={onClose}>
           <Text style={s.btnText}>Done</Text>

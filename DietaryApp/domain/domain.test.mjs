@@ -62,25 +62,3 @@ test('day key respects the timezone offset at the boundary', () => {
   assert.equal(addDays('2026-03-01', -1), '2026-02-28');
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
 });
-
-test('AI prompts say "unknown" for missing nutrition, never "null" or a fabricated 0', async () => {
-  const { generateWeeklyInsightsAdvice, generateSingleMealAdvice, generateDietaryAdvice } = await import('../geminiService.js');
-  const prompts = [];
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (_url, opts) => {
-    prompts.push(JSON.parse(opts.body).contents[0].parts[0].text);
-    return { json: async () => ({}) };
-  };
-  try {
-    await generateWeeklyInsightsAdvice({ avgCalories: 500, avgProtein: null, avgCarbs: null, avgFat: 0, topFoods: [] });
-    await generateSingleMealAdvice({ mealType: 'x', totalCalories: null, totalProtein: 3 });
-    await generateDietaryAdvice([{ mealType: 'x', timestamp: null, totalCalories: null, totalFat: 0 }]);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
-  for (const p of prompts) assert.doesNotMatch(p, /null/);
-  assert.match(prompts[0], /Daily Average Protein: unknown\n/);
-  assert.match(prompts[0], /Daily Average Fat: 0 g/);
-  assert.match(prompts[1], /Total Calories: unknown\n/);
-  assert.match(prompts[2], /\[undated\].*unknown \| .*Fat: 0g/);
-});

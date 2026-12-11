@@ -89,7 +89,6 @@ const ICON = {
   plus: 'M12 5v14M5 12h14',
   chat: 'M4 5h16v11H10l-4 4v-4H4z',
   chart: 'M5 20V11M12 20V4M19 20v-6',
-  close: 'M6 6l12 12M18 6L6 18',
 };
 export const Icon = ({ name, color: c = color.ink, size = 22 }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -151,15 +150,6 @@ export const ProgressBar = ({ fraction, tint, over }) => (
   </View>
 );
 
-export const SheetHeader = ({ title, onClose }) => (
-  <View style={s.sheetHeader}>
-    <Text style={[type.title, s.flex, { color: color.ink }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
-    <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={s.closeBtn}>
-      <Icon name="close" color={color.inkMuted} size={18} />
-    </Pressable>
-  </View>
-);
-
 export const EmptyState = ({ title, body, action, secondary }) => (
   <Glass style={s.emptyWrap}>
     <View style={s.center}>
@@ -201,8 +191,6 @@ const s = StyleSheet.create({
   banner: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderLeftWidth: 4 },
   barTrack: { height: 8, borderRadius: 4, backgroundColor: color.track, overflow: 'hidden' },
   barFill: { height: 8, borderRadius: 4 },
-  sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  closeBtn: { width: MIN_TOUCH, height: MIN_TOUCH, borderRadius: MIN_TOUCH / 2, backgroundColor: color.track, alignItems: 'center', justifyContent: 'center' },
   emptyWrap: { marginTop: space.lg },
   skelRow: { flexDirection: 'row', alignItems: 'center', gap: space.xl },
   skelRing: { width: 120, height: 120, borderRadius: 60, borderWidth: 14, borderColor: color.track },

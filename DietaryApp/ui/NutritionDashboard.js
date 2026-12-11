@@ -7,7 +7,6 @@ import { Bars, MACRO_COLOR } from './Charts';
 // Every number on this screen comes from domain/analytics.js over the SQLite diary; '—' = unknown.
 const LABEL = { calories: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat' };
 const UNIT = { calories: 'kcal', protein: 'g', carbs: 'g', fat: 'g' };
-const fmt = (v) => (v == null ? '—' : v);
 const cap = (c) => c[0].toUpperCase() + c.slice(1);
 const day = (k, opts) => new Date(`${k}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts });
 const periodLabel = (period, r, today) => (
@@ -31,7 +30,7 @@ const Card = ({ title, children }) => (
   </View>
 );
 
-export default function NutritionDashboard({ meals, prefs, today, onEditPreferences, onClose, children }) {
+export default function NutritionDashboard({ meals, prefs, today, onEditPreferences, onClose }) {
   const [period, setPeriod] = useState('week');
   const [anchor, setAnchor] = useState(today);
   const [metric, setMetric] = useState('calories');
@@ -185,8 +184,6 @@ export default function NutritionDashboard({ meals, prefs, today, onEditPreferen
           {c.undatedMealsExcluded > 0 && <Text style={s.line}>• {c.undatedMealsExcluded} undated meal(s) not included in any period</Text>}
           <Text style={s.note}>Read-only cloud history is not included; totals use meals saved on this device.</Text>
         </Card>
-
-        {children}
 
         <TouchableOpacity style={[s.btn, { backgroundColor: '#1e3a8a' }]} onPress={onEditPreferences}>
           <Text style={s.btnText}>Goals & preferences</Text>

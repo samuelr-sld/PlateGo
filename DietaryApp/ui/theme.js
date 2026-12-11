@@ -10,8 +10,8 @@ export const color = {
   track: 'rgba(15, 31, 23, 0.10)',
 };
 
-export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
-export const radius = { sm: 12, md: 16, lg: 24, pill: 999 };
+export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 };
+export const radius = { lg: 24, pill: 999 };
 export const MIN_TOUCH = 44;
 
 // System font (SF Pro on iPhone). Sizes never drop below 12; numbers use tabular figures so totals don't jitter.

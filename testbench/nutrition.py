@@ -23,12 +23,6 @@ CREATE TABLE IF NOT EXISTS label_map (
 """
 
 
-class NutritionError(Exception):
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code, self.message = code, message
-
-
 def norm_label(label: str) -> str:
     return " ".join(label.strip().lower().replace("_", " ").replace("-", " ").split())
 
