@@ -7,7 +7,12 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-NUTRIENT_FIELDS = ("energy_kcal", "protein_g", "carbs_g", "fat_g")
+MACRO_FIELDS = ("energy_kcal", "protein_g", "carbs_g", "fat_g")
+# Per 100 g, unit in the name. USDA nutrient numbers in usda_import.BULK_NUTRIENT_NBR.
+MICRO_FIELDS = ("fiber_g", "sugars_g", "sat_fat_g", "cholesterol_mg",
+                "sodium_mg", "potassium_mg", "calcium_mg", "iron_mg", "magnesium_mg", "zinc_mg",
+                "vit_a_ug", "vit_c_mg", "vit_d_ug", "vit_e_mg", "vit_k_ug", "vit_b12_ug", "folate_ug")
+NUTRIENT_FIELDS = MACRO_FIELDS + MICRO_FIELDS
 TAXONOMIES = ("foodseg103", "food101")   # label vocabularies the models emit; anything else is "custom" and never mapped
 PREPARATIONS = ("raw", "cooked", "prepared")
 
@@ -23,12 +28,6 @@ CREATE TABLE IF NOT EXISTS label_map (
 """
 
 
-class NutritionError(Exception):
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code, self.message = code, message
-
-
 def norm_label(label: str) -> str:
     return " ".join(label.strip().lower().replace("_", " ").replace("-", " ").split())
 
@@ -39,7 +38,18 @@ def connect(db_path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(foods)")}
+    for f in MICRO_FIELDS:   # databases built before vitamins/minerals: add the columns, values stay NULL (unknown) until re-imported
+        if f not in have:
+            conn.execute(f"ALTER TABLE foods ADD COLUMN {f} REAL")
     return conn
+
+
+def upsert_food(conn: sqlite3.Connection, fdc_id: int, description: str, data_source: str, preparation: str,
+                per_100g: dict, energy_basis: str, imported_at: str) -> None:
+    cols = ("fdc_id", "description", "data_source", "preparation", *NUTRIENT_FIELDS, "energy_basis", "imported_at")
+    vals = (fdc_id, description, data_source, preparation, *(per_100g.get(k) for k in NUTRIENT_FIELDS), energy_basis, imported_at)
+    conn.execute(f"INSERT OR REPLACE INTO foods ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", vals)
 
 
 class NutritionService:

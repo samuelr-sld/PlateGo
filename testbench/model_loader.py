@@ -125,10 +125,15 @@ def load_classifier(weights: Path, class_names_json: Path | None, device: torch.
 def load_yolo(weights: Path):
     from ultralytics import YOLO
 
-    if not Path(weights).is_file():
+    if not Path(weights).exists():  # a .pt file, or an NCNN export folder (*_ncnn_model) for the Raspberry Pi
         raise ModelLoadError(f"YOLO checkpoint not found: {weights}")
+    meta = Path(weights) / "metadata.yaml"   # export folders: Ultralytics guesses the task from the folder name, so pass the exported one
+    task = None
+    if meta.is_file():
+        import yaml
+        task = (yaml.safe_load(meta.read_text(encoding="utf-8")) or {}).get("task")
     try:
-        yolo = YOLO(str(weights))
+        yolo = YOLO(str(weights), task=task)
     except Exception as exc:
         raise ModelLoadError(f"Could not load YOLO checkpoint {weights}: {exc}") from exc
     if yolo.task != "segment":

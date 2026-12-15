@@ -1,140 +1,1987 @@
 {
-  "_comment": "Curated demo mappings. Each record's fdc_id is verified at import time: USDA's description must contain `expect` (case-insensitive) or the record is skipped. Nutrients are never stored here; they come only from the USDA API. Labels with several records (raw/cooked) force the user to choose.",
-  "mappings": [
+ "_comment": "One USDA record per model label, picked as the food is usually served on a plate (FNDDS 'as eaten' foods first, SR Legacy otherwise). Rebuild with: python -m testbench.scripts.usda_import import-bulk. Labels listed in _unmapped are left out on purpose: too vague for one nutrition value, so a scan of them is flagged for the user instead of guessed. The first 10 entries are the original hand-picked demo records (some offer a raw/cooked choice); they are kept as they were.",
+ "_unmapped": [
+  "foodseg103:background",
+  "foodseg103:other ingredients",
+  "foodseg103:sauce",
+  "foodseg103:soup",
+  "foodseg103:fried meat",
+  "food101:beef_carpaccio",
+  "food101:beet_salad",
+  "food101:cannoli",
+  "food101:caprese_salad",
+  "food101:croque_madame",
+  "food101:escargots",
+  "food101:fish_and_chips",
+  "food101:french_onion_soup",
+  "food101:greek_salad",
+  "food101:huevos_rancheros",
+  "food101:lobster_roll_sandwich",
+  "food101:macarons",
+  "food101:onion_rings",
+  "food101:panna_cotta",
+  "food101:poutine",
+  "food101:prime_rib",
+  "food101:pulled_pork_sandwich",
+  "food101:risotto",
+  "food101:sashimi",
+  "food101:seaweed_salad",
+  "food101:shrimp_and_grits",
+  "food101:spaghetti_carbonara",
+  "food101:strawberry_shortcake",
+  "food101:takoyaki",
+  "food101:tuna_tartare"
+ ],
+ "mappings": [
+  {
+   "taxonomy": "foodseg103",
+   "label": "apple",
+   "records": [
     {
-      "taxonomy": "foodseg103",
-      "label": "apple",
-      "records": [
-        {
-          "fdc_id": 171688,
-          "preparation": "raw",
-          "expect": "apples, raw, with skin"
-        }
-      ]
-    },
-    {
-      "taxonomy": "foodseg103",
-      "label": "banana",
-      "records": [
-        {
-          "fdc_id": 173944,
-          "preparation": "raw",
-          "expect": "bananas, raw"
-        }
-      ]
-    },
-    {
-      "taxonomy": "foodseg103",
-      "label": "broccoli",
-      "records": [
-        {
-          "fdc_id": 170379,
-          "preparation": "raw",
-          "expect": "broccoli, raw"
-        },
-        {
-          "fdc_id": 169967,
-          "preparation": "cooked",
-          "expect": "broccoli, cooked, boiled"
-        }
-      ]
-    },
-    {
-      "taxonomy": "foodseg103",
-      "label": "carrot",
-      "records": [
-        {
-          "fdc_id": 170393,
-          "preparation": "raw",
-          "expect": "carrots, raw"
-        },
-        {
-          "fdc_id": 170394,
-          "preparation": "cooked",
-          "expect": "carrots, cooked, boiled"
-        }
-      ]
-    },
-    {
-      "taxonomy": "foodseg103",
-      "label": "tomato",
-      "records": [
-        {
-          "fdc_id": 170457,
-          "preparation": "raw",
-          "expect": "tomatoes, red, ripe, raw"
-        }
-      ]
-    },
-    {
-      "taxonomy": "foodseg103",
-      "label": "rice",
-      "records": [
-        {
-          "fdc_id": 169756,
-          "preparation": "raw",
-          "expect": "rice, white, long-grain, regular, raw"
-        },
-        {
-          "fdc_id": 168878,
-          "preparation": "cooked",
-          "expect": "rice, white, long-grain, regular, enriched, cooked"
-        }
-      ]
-    },
-    {
-      "taxonomy": "food101",
-      "label": "hot_dog",
-      "records": [
-        {
-          "fdc_id": 174614,
-          "preparation": "prepared",
-          "expect": "frankfurter, beef, heated"
-        }
-      ]
-    },
-    {
-      "taxonomy": "foodseg103",
-      "label": "sausage",
-      "records": [
-        {
-          "fdc_id": 174614,
-          "preparation": "prepared",
-          "expect": "frankfurter, beef, heated"
-        }
-      ]
-    },
-    {
-      "taxonomy": "foodseg103",
-      "label": "egg",
-      "records": [
-        {
-          "fdc_id": 173424,
-          "preparation": "cooked",
-          "expect": "egg, whole, cooked, hard-boiled"
-        },
-        {
-          "fdc_id": 173423,
-          "preparation": "cooked",
-          "expect": "egg, whole, cooked, fried"
-        }
-      ]
-    },
-    {
-      "taxonomy": "foodseg103",
-      "label": "chicken duck",
-      "records": [
-        {
-          "fdc_id": 171477,
-          "preparation": "cooked",
-          "expect": "chicken, broilers or fryers, breast, meat only, cooked, roasted"
-        },
-        {
-          "fdc_id": 171450,
-          "preparation": "cooked",
-          "expect": "chicken, broilers or fryers, meat and skin, cooked, roasted"
-        }
-      ]
+     "fdc_id": 171688,
+     "preparation": "raw",
+     "expect": "apples, raw, with skin"
     }
-  ]
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "banana",
+   "records": [
+    {
+     "fdc_id": 173944,
+     "preparation": "raw",
+     "expect": "bananas, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "broccoli",
+   "records": [
+    {
+     "fdc_id": 170379,
+     "preparation": "raw",
+     "expect": "broccoli, raw"
+    },
+    {
+     "fdc_id": 169967,
+     "preparation": "cooked",
+     "expect": "broccoli, cooked, boiled"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "carrot",
+   "records": [
+    {
+     "fdc_id": 170393,
+     "preparation": "raw",
+     "expect": "carrots, raw"
+    },
+    {
+     "fdc_id": 170394,
+     "preparation": "cooked",
+     "expect": "carrots, cooked, boiled"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "tomato",
+   "records": [
+    {
+     "fdc_id": 170457,
+     "preparation": "raw",
+     "expect": "tomatoes, red, ripe, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "rice",
+   "records": [
+    {
+     "fdc_id": 169756,
+     "preparation": "raw",
+     "expect": "rice, white, long-grain, regular, raw"
+    },
+    {
+     "fdc_id": 168878,
+     "preparation": "cooked",
+     "expect": "rice, white, long-grain, regular, enriched, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "hot_dog",
+   "records": [
+    {
+     "fdc_id": 174614,
+     "preparation": "prepared",
+     "expect": "frankfurter, beef, heated"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "sausage",
+   "records": [
+    {
+     "fdc_id": 174614,
+     "preparation": "prepared",
+     "expect": "frankfurter, beef, heated"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "egg",
+   "records": [
+    {
+     "fdc_id": 173424,
+     "preparation": "cooked",
+     "expect": "egg, whole, cooked, hard-boiled"
+    },
+    {
+     "fdc_id": 173423,
+     "preparation": "cooked",
+     "expect": "egg, whole, cooked, fried"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "chicken duck",
+   "records": [
+    {
+     "fdc_id": 171477,
+     "preparation": "cooked",
+     "expect": "chicken, broilers or fryers, breast, meat only, cooked, roasted"
+    },
+    {
+     "fdc_id": 171450,
+     "preparation": "cooked",
+     "expect": "chicken, broilers or fryers, meat and skin, cooked, roasted"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "candy",
+   "records": [
+    {
+     "fdc_id": 2710325,
+     "preparation": "prepared",
+     "expect": "Candy, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "egg tart",
+   "records": [
+    {
+     "fdc_id": 2707994,
+     "preparation": "prepared",
+     "expect": "Tart, all types"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "french fries",
+   "records": [
+    {
+     "fdc_id": 2709456,
+     "preparation": "cooked",
+     "expect": "Potato, french fries, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "chocolate",
+   "records": [
+    {
+     "fdc_id": 2710328,
+     "preparation": "prepared",
+     "expect": "Chocolate candy"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "biscuit",
+   "records": [
+    {
+     "fdc_id": 2707801,
+     "preparation": "prepared",
+     "expect": "Biscuit, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "popcorn",
+   "records": [
+    {
+     "fdc_id": 2708216,
+     "preparation": "prepared",
+     "expect": "Popcorn, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "pudding",
+   "records": [
+    {
+     "fdc_id": 2705681,
+     "preparation": "prepared",
+     "expect": "Pudding, flavors other than chocolate, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "ice cream",
+   "records": [
+    {
+     "fdc_id": 2705629,
+     "preparation": "prepared",
+     "expect": "Ice cream, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "cheese butter",
+   "records": [
+    {
+     "fdc_id": 2705704,
+     "preparation": "prepared",
+     "expect": "Cheese, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "cake",
+   "records": [
+    {
+     "fdc_id": 2707853,
+     "preparation": "prepared",
+     "expect": "Cake or cupcake, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "wine",
+   "records": [
+    {
+     "fdc_id": 2710688,
+     "preparation": "prepared",
+     "expect": "Wine, red"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "milkshake",
+   "records": [
+    {
+     "fdc_id": 2705508,
+     "preparation": "prepared",
+     "expect": "Milk shake, fast food, chocolate"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "coffee",
+   "records": [
+    {
+     "fdc_id": 2710375,
+     "preparation": "prepared",
+     "expect": "Coffee, brewed"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "juice",
+   "records": [
+    {
+     "fdc_id": 2709315,
+     "preparation": "prepared",
+     "expect": "Fruit juice, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "milk",
+   "records": [
+    {
+     "fdc_id": 2705384,
+     "preparation": "prepared",
+     "expect": "Milk, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "tea",
+   "records": [
+    {
+     "fdc_id": 2710488,
+     "preparation": "prepared",
+     "expect": "Tea, hot, leaf, black"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "almond",
+   "records": [
+    {
+     "fdc_id": 2707485,
+     "preparation": "raw",
+     "expect": "Almonds, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "red beans",
+   "records": [
+    {
+     "fdc_id": 2707379,
+     "preparation": "cooked",
+     "expect": "Kidney beans, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "cashew",
+   "records": [
+    {
+     "fdc_id": 2707493,
+     "preparation": "raw",
+     "expect": "Cashews, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "dried cranberries",
+   "records": [
+    {
+     "fdc_id": 2709202,
+     "preparation": "raw",
+     "expect": "Cranberries, dried"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "soy",
+   "records": [
+    {
+     "fdc_id": 2707388,
+     "preparation": "cooked",
+     "expect": "Soybeans, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "walnut",
+   "records": [
+    {
+     "fdc_id": 2707531,
+     "preparation": "raw",
+     "expect": "Walnuts, excluding honey roasted"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "peanut",
+   "records": [
+    {
+     "fdc_id": 2707512,
+     "preparation": "raw",
+     "expect": "Peanuts, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "date",
+   "records": [
+    {
+     "fdc_id": 168191,
+     "preparation": "raw",
+     "expect": "Dates, medjool"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "apricot",
+   "records": [
+    {
+     "fdc_id": 2709221,
+     "preparation": "raw",
+     "expect": "Apricot, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "avocado",
+   "records": [
+    {
+     "fdc_id": 2709223,
+     "preparation": "raw",
+     "expect": "Avocado, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "strawberry",
+   "records": [
+    {
+     "fdc_id": 167762,
+     "preparation": "raw",
+     "expect": "Strawberries, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "cherry",
+   "records": [
+    {
+     "fdc_id": 2709231,
+     "preparation": "raw",
+     "expect": "Cherries, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "blueberry",
+   "records": [
+    {
+     "fdc_id": 171711,
+     "preparation": "raw",
+     "expect": "Blueberries, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "raspberry",
+   "records": [
+    {
+     "fdc_id": 167755,
+     "preparation": "raw",
+     "expect": "Raspberries, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "mango",
+   "records": [
+    {
+     "fdc_id": 2709242,
+     "preparation": "raw",
+     "expect": "Mango, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "olives",
+   "records": [
+    {
+     "fdc_id": 2710088,
+     "preparation": "prepared",
+     "expect": "Olives, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "peach",
+   "records": [
+    {
+     "fdc_id": 2709249,
+     "preparation": "raw",
+     "expect": "Peach, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "lemon",
+   "records": [
+    {
+     "fdc_id": 2709168,
+     "preparation": "raw",
+     "expect": "Lemon, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "pear",
+   "records": [
+    {
+     "fdc_id": 2709254,
+     "preparation": "raw",
+     "expect": "Pear, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "fig",
+   "records": [
+    {
+     "fdc_id": 173021,
+     "preparation": "raw",
+     "expect": "Figs, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "pineapple",
+   "records": [
+    {
+     "fdc_id": 2709260,
+     "preparation": "raw",
+     "expect": "Pineapple, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "grape",
+   "records": [
+    {
+     "fdc_id": 2709237,
+     "preparation": "raw",
+     "expect": "Grapes, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "kiwi",
+   "records": [
+    {
+     "fdc_id": 2709239,
+     "preparation": "raw",
+     "expect": "Kiwi fruit, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "melon",
+   "records": [
+    {
+     "fdc_id": 2709226,
+     "preparation": "raw",
+     "expect": "Cantaloupe, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "orange",
+   "records": [
+    {
+     "fdc_id": 2709171,
+     "preparation": "raw",
+     "expect": "Orange, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "watermelon",
+   "records": [
+    {
+     "fdc_id": 167765,
+     "preparation": "raw",
+     "expect": "Watermelon, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "steak",
+   "records": [
+    {
+     "fdc_id": 2705824,
+     "preparation": "cooked",
+     "expect": "Beef, steak, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "pork",
+   "records": [
+    {
+     "fdc_id": 2705862,
+     "preparation": "cooked",
+     "expect": "Pork, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "lamb",
+   "records": [
+    {
+     "fdc_id": 2705905,
+     "preparation": "cooked",
+     "expect": "Lamb, NS as to cut"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "crab",
+   "records": [
+    {
+     "fdc_id": 2706344,
+     "preparation": "cooked",
+     "expect": "Crab"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "fish",
+   "records": [
+    {
+     "fdc_id": 2706224,
+     "preparation": "cooked",
+     "expect": "Fish, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "shellfish",
+   "records": [
+    {
+     "fdc_id": 2706336,
+     "preparation": "cooked",
+     "expect": "Shellfish, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "shrimp",
+   "records": [
+    {
+     "fdc_id": 2706360,
+     "preparation": "cooked",
+     "expect": "Shrimp, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "bread",
+   "records": [
+    {
+     "fdc_id": 2707598,
+     "preparation": "prepared",
+     "expect": "Bread, white"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "corn",
+   "records": [
+    {
+     "fdc_id": 2709909,
+     "preparation": "cooked",
+     "expect": "Corn, cooked, from restaurant"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "hamburg",
+   "records": [
+    {
+     "fdc_id": 2706920,
+     "preparation": "prepared",
+     "expect": "Hamburger, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "pizza",
+   "records": [
+    {
+     "fdc_id": 2708616,
+     "preparation": "prepared",
+     "expect": "Pizza, cheese, from restaurant or fast food, medium crust"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "hanamaki baozi",
+   "records": [
+    {
+     "fdc_id": 2708725,
+     "preparation": "prepared",
+     "expect": "Bao bun, no meat"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "wonton dumplings",
+   "records": [
+    {
+     "fdc_id": 2708708,
+     "preparation": "prepared",
+     "expect": "Wonton, dumpling or pot sticker, steamed"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "pasta",
+   "records": [
+    {
+     "fdc_id": 2708357,
+     "preparation": "cooked",
+     "expect": "Pasta, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "noodles",
+   "records": [
+    {
+     "fdc_id": 2708352,
+     "preparation": "cooked",
+     "expect": "Noodles, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "pie",
+   "records": [
+    {
+     "fdc_id": 2707993,
+     "preparation": "prepared",
+     "expect": "Pie, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "tofu",
+   "records": [
+    {
+     "fdc_id": 172476,
+     "preparation": "raw",
+     "expect": "Tofu, raw, regular, prepared with calcium sulfate"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "eggplant",
+   "records": [
+    {
+     "fdc_id": 2709930,
+     "preparation": "cooked",
+     "expect": "Eggplant, cooked, fat added"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "potato",
+   "records": [
+    {
+     "fdc_id": 2709382,
+     "preparation": "cooked",
+     "expect": "Potato, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "garlic",
+   "records": [
+    {
+     "fdc_id": 169230,
+     "preparation": "raw",
+     "expect": "Garlic, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "cauliflower",
+   "records": [
+    {
+     "fdc_id": 2709899,
+     "preparation": "cooked",
+     "expect": "Cauliflower, NS as to form, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "kelp",
+   "records": [
+    {
+     "fdc_id": 2709805,
+     "preparation": "raw",
+     "expect": "Seaweed, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "seaweed",
+   "records": [
+    {
+     "fdc_id": 2709805,
+     "preparation": "raw",
+     "expect": "Seaweed, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "spring onion",
+   "records": [
+    {
+     "fdc_id": 2709794,
+     "preparation": "raw",
+     "expect": "Onions, green, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "rape",
+   "records": [
+    {
+     "fdc_id": 170382,
+     "preparation": "cooked",
+     "expect": "Broccoli raab, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "ginger",
+   "records": [
+    {
+     "fdc_id": 169231,
+     "preparation": "raw",
+     "expect": "Ginger root, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "okra",
+   "records": [
+    {
+     "fdc_id": 2709946,
+     "preparation": "cooked",
+     "expect": "Okra, NS as to form, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "lettuce",
+   "records": [
+    {
+     "fdc_id": 2709789,
+     "preparation": "raw",
+     "expect": "Lettuce, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "pumpkin",
+   "records": [
+    {
+     "fdc_id": 2709692,
+     "preparation": "cooked",
+     "expect": "Pumpkin, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "cucumber",
+   "records": [
+    {
+     "fdc_id": 2709784,
+     "preparation": "raw",
+     "expect": "Cucumber, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "white radish",
+   "records": [
+    {
+     "fdc_id": 2709803,
+     "preparation": "raw",
+     "expect": "Radish"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "asparagus",
+   "records": [
+    {
+     "fdc_id": 2709837,
+     "preparation": "cooked",
+     "expect": "Asparagus, NS as to form, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "bamboo shoots",
+   "records": [
+    {
+     "fdc_id": 2709847,
+     "preparation": "cooked",
+     "expect": "Bamboo shoots, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "celery stick",
+   "records": [
+    {
+     "fdc_id": 169988,
+     "preparation": "raw",
+     "expect": "Celery, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "cilantro mint",
+   "records": [
+    {
+     "fdc_id": 2709782,
+     "preparation": "raw",
+     "expect": "Cilantro, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "snow peas",
+   "records": [
+    {
+     "fdc_id": 2709985,
+     "preparation": "cooked",
+     "expect": "Snowpeas, NS as to form, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "cabbage",
+   "records": [
+    {
+     "fdc_id": 2709890,
+     "preparation": "cooked",
+     "expect": "Cabbage, green, cooked, fat added, NS as to fat type"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "bean sprouts",
+   "records": [
+    {
+     "fdc_id": 2709871,
+     "preparation": "cooked",
+     "expect": "Bean sprouts, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "onion",
+   "records": [
+    {
+     "fdc_id": 2709951,
+     "preparation": "cooked",
+     "expect": "Onions, cooked, fat added"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "pepper",
+   "records": [
+    {
+     "fdc_id": 2709799,
+     "preparation": "raw",
+     "expect": "Peppers, raw, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "green beans",
+   "records": [
+    {
+     "fdc_id": 2709855,
+     "preparation": "cooked",
+     "expect": "Green beans, NS as to form, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "french beans",
+   "records": [
+    {
+     "fdc_id": 2709855,
+     "preparation": "cooked",
+     "expect": "Green beans, NS as to form, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "king oyster mushroom",
+   "records": [
+    {
+     "fdc_id": 2710797,
+     "preparation": "cooked",
+     "expect": "Mushrooms, cooked, as ingredient"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "shiitake",
+   "records": [
+    {
+     "fdc_id": 2709943,
+     "preparation": "cooked",
+     "expect": "Mushroom, Asian, cooked, from dried"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "enoki mushroom",
+   "records": [
+    {
+     "fdc_id": 169382,
+     "preparation": "raw",
+     "expect": "Mushrooms, enoki, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "oyster mushroom",
+   "records": [
+    {
+     "fdc_id": 168580,
+     "preparation": "raw",
+     "expect": "Mushrooms, oyster, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "white button mushroom",
+   "records": [
+    {
+     "fdc_id": 2709793,
+     "preparation": "raw",
+     "expect": "Mushrooms, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "salad",
+   "records": [
+    {
+     "fdc_id": 2709822,
+     "preparation": "raw",
+     "expect": "Lettuce, salad with assorted vegetables including tomatoes and/or carrots, no dressing"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "apple_pie",
+   "records": [
+    {
+     "fdc_id": 2707995,
+     "preparation": "prepared",
+     "expect": "Pie, apple"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "baby_back_ribs",
+   "records": [
+    {
+     "fdc_id": 167854,
+     "preparation": "cooked",
+     "expect": "Pork, fresh, spareribs, separable lean and fat, cooked, braised"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "baklava",
+   "records": [
+    {
+     "fdc_id": 2708044,
+     "preparation": "prepared",
+     "expect": "Baklava"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "beef_tartare",
+   "records": [
+    {
+     "fdc_id": 2706394,
+     "preparation": "raw",
+     "expect": "Steak tartare"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "beignets",
+   "records": [
+    {
+     "fdc_id": 2708071,
+     "preparation": "prepared",
+     "expect": "Beignet"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "bibimbap",
+   "records": [
+    {
+     "fdc_id": 2708950,
+     "preparation": "prepared",
+     "expect": "Bibimbap, Korean"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "bread_pudding",
+   "records": [
+    {
+     "fdc_id": 2705680,
+     "preparation": "prepared",
+     "expect": "Pudding, bread"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "breakfast_burrito",
+   "records": [
+    {
+     "fdc_id": 170787,
+     "preparation": "prepared",
+     "expect": "Fast foods, breakfast burrito, with egg, cheese, and sausage"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "bruschetta",
+   "records": [
+    {
+     "fdc_id": 2707652,
+     "preparation": "prepared",
+     "expect": "Bruschetta"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "caesar_salad",
+   "records": [
+    {
+     "fdc_id": 2709591,
+     "preparation": "prepared",
+     "expect": "Caesar salad, with romaine, no dressing"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "carrot_cake",
+   "records": [
+    {
+     "fdc_id": 2707859,
+     "preparation": "prepared",
+     "expect": "Cake or cupcake, carrot"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "ceviche",
+   "records": [
+    {
+     "fdc_id": 2706463,
+     "preparation": "prepared",
+     "expect": "Ceviche"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "cheese_plate",
+   "records": [
+    {
+     "fdc_id": 2705704,
+     "preparation": "prepared",
+     "expect": "Cheese, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "cheesecake",
+   "records": [
+    {
+     "fdc_id": 2707861,
+     "preparation": "prepared",
+     "expect": "Cheesecake, plain"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "chicken_curry",
+   "records": [
+    {
+     "fdc_id": 2706437,
+     "preparation": "prepared",
+     "expect": "Chicken curry"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "chicken_quesadilla",
+   "records": [
+    {
+     "fdc_id": 2708593,
+     "preparation": "prepared",
+     "expect": "Quesadilla, chicken"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "chicken_wings",
+   "records": [
+    {
+     "fdc_id": 2706057,
+     "preparation": "cooked",
+     "expect": "Chicken wing, baked, broiled, or roasted, from raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "chocolate_cake",
+   "records": [
+    {
+     "fdc_id": 2707866,
+     "preparation": "prepared",
+     "expect": "Cake or cupcake, chocolate with chocolate icing, bakery"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "chocolate_mousse",
+   "records": [
+    {
+     "fdc_id": 2705698,
+     "preparation": "prepared",
+     "expect": "Mousse"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "churros",
+   "records": [
+    {
+     "fdc_id": 2708070,
+     "preparation": "prepared",
+     "expect": "Churros"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "clam_chowder",
+   "records": [
+    {
+     "fdc_id": 2707139,
+     "preparation": "prepared",
+     "expect": "Soup, New England clam chowder"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "club_sandwich",
+   "records": [
+    {
+     "fdc_id": 2706993,
+     "preparation": "prepared",
+     "expect": "Club sandwich on white"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "crab_cakes",
+   "records": [
+    {
+     "fdc_id": 2706549,
+     "preparation": "prepared",
+     "expect": "Crab, cake"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "creme_brulee",
+   "records": [
+    {
+     "fdc_id": 2705684,
+     "preparation": "prepared",
+     "expect": "Creme brulee"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "cup_cakes",
+   "records": [
+    {
+     "fdc_id": 2707853,
+     "preparation": "prepared",
+     "expect": "Cake or cupcake, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "deviled_eggs",
+   "records": [
+    {
+     "fdc_id": 2707181,
+     "preparation": "prepared",
+     "expect": "Egg, deviled"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "donuts",
+   "records": [
+    {
+     "fdc_id": 2708062,
+     "preparation": "prepared",
+     "expect": "Doughnut, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "dumplings",
+   "records": [
+    {
+     "fdc_id": 2708708,
+     "preparation": "prepared",
+     "expect": "Wonton, dumpling or pot sticker, steamed"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "edamame",
+   "records": [
+    {
+     "fdc_id": 2707436,
+     "preparation": "cooked",
+     "expect": "Edamame, cooked"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "eggs_benedict",
+   "records": [
+    {
+     "fdc_id": 2707180,
+     "preparation": "prepared",
+     "expect": "Egg, Benedict"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "falafel",
+   "records": [
+    {
+     "fdc_id": 2707408,
+     "preparation": "prepared",
+     "expect": "Falafel"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "filet_mignon",
+   "records": [
+    {
+     "fdc_id": 2705841,
+     "preparation": "cooked",
+     "expect": "Beef, steak, tenderloin"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "foie_gras",
+   "records": [
+    {
+     "fdc_id": 2706155,
+     "preparation": "prepared",
+     "expect": "Liver, paste or pate"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "french_fries",
+   "records": [
+    {
+     "fdc_id": 2709456,
+     "preparation": "cooked",
+     "expect": "Potato, french fries, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "french_toast",
+   "records": [
+    {
+     "fdc_id": 2708331,
+     "preparation": "prepared",
+     "expect": "French toast, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "fried_calamari",
+   "records": [
+    {
+     "fdc_id": 171982,
+     "preparation": "cooked",
+     "expect": "Mollusks, squid, mixed species, cooked, fried"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "fried_rice",
+   "records": [
+    {
+     "fdc_id": 2708952,
+     "preparation": "prepared",
+     "expect": "Rice, fried, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "frozen_yogurt",
+   "records": [
+    {
+     "fdc_id": 2705451,
+     "preparation": "prepared",
+     "expect": "Frozen yogurt, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "garlic_bread",
+   "records": [
+    {
+     "fdc_id": 2707626,
+     "preparation": "prepared",
+     "expect": "Garlic bread, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "gnocchi",
+   "records": [
+    {
+     "fdc_id": 2708722,
+     "preparation": "prepared",
+     "expect": "Gnocchi, potato"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "grilled_cheese_sandwich",
+   "records": [
+    {
+     "fdc_id": 2705801,
+     "preparation": "prepared",
+     "expect": "Grilled cheese sandwich, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "grilled_salmon",
+   "records": [
+    {
+     "fdc_id": 2706285,
+     "preparation": "cooked",
+     "expect": "Fish, salmon, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "guacamole",
+   "records": [
+    {
+     "fdc_id": 2709307,
+     "preparation": "prepared",
+     "expect": "Guacamole, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "gyoza",
+   "records": [
+    {
+     "fdc_id": 2708705,
+     "preparation": "prepared",
+     "expect": "Wonton, dumpling or pot sticker, fried"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "hamburger",
+   "records": [
+    {
+     "fdc_id": 2706920,
+     "preparation": "prepared",
+     "expect": "Hamburger, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "hot_and_sour_soup",
+   "records": [
+    {
+     "fdc_id": 2707136,
+     "preparation": "prepared",
+     "expect": "Soup, hot and sour"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "hummus",
+   "records": [
+    {
+     "fdc_id": 2707402,
+     "preparation": "prepared",
+     "expect": "Hummus, plain"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "ice_cream",
+   "records": [
+    {
+     "fdc_id": 2705629,
+     "preparation": "prepared",
+     "expect": "Ice cream, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "lasagna",
+   "records": [
+    {
+     "fdc_id": 2708750,
+     "preparation": "prepared",
+     "expect": "Lasagna with meat"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "lobster_bisque",
+   "records": [
+    {
+     "fdc_id": 2707140,
+     "preparation": "prepared",
+     "expect": "Soup, bisque"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "macaroni_and_cheese",
+   "records": [
+    {
+     "fdc_id": 2708811,
+     "preparation": "prepared",
+     "expect": "Macaroni or noodles with cheese"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "miso_soup",
+   "records": [
+    {
+     "fdc_id": 2707455,
+     "preparation": "prepared",
+     "expect": "Soup, miso or tofu"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "mussels",
+   "records": [
+    {
+     "fdc_id": 2706350,
+     "preparation": "cooked",
+     "expect": "Mussels"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "nachos",
+   "records": [
+    {
+     "fdc_id": 2708576,
+     "preparation": "prepared",
+     "expect": "Nachos, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "omelette",
+   "records": [
+    {
+     "fdc_id": 2707198,
+     "preparation": "cooked",
+     "expect": "Egg omelet or scrambled egg, NS as to fat"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "oysters",
+   "records": [
+    {
+     "fdc_id": 2706351,
+     "preparation": "raw",
+     "expect": "Oysters, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "pad_thai",
+   "records": [
+    {
+     "fdc_id": 2708804,
+     "preparation": "prepared",
+     "expect": "Pad Thai, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "paella",
+   "records": [
+    {
+     "fdc_id": 2706723,
+     "preparation": "prepared",
+     "expect": "Paella, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "pancakes",
+   "records": [
+    {
+     "fdc_id": 2708294,
+     "preparation": "prepared",
+     "expect": "Pancakes, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "peking_duck",
+   "records": [
+    {
+     "fdc_id": 2706141,
+     "preparation": "prepared",
+     "expect": "Duck, Peking"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "pho",
+   "records": [
+    {
+     "fdc_id": 2707124,
+     "preparation": "prepared",
+     "expect": "Soup, pho, with meat"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "pizza",
+   "records": [
+    {
+     "fdc_id": 2708616,
+     "preparation": "prepared",
+     "expect": "Pizza, cheese, from restaurant or fast food, medium crust"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "pork_chop",
+   "records": [
+    {
+     "fdc_id": 2705866,
+     "preparation": "cooked",
+     "expect": "Pork, chop, NS as to fat eaten"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "ramen",
+   "records": [
+    {
+     "fdc_id": 2709153,
+     "preparation": "prepared",
+     "expect": "Ramen bowl, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "ravioli",
+   "records": [
+    {
+     "fdc_id": 2708760,
+     "preparation": "prepared",
+     "expect": "Ravioli, NS as to filling, no sauce"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "red_velvet_cake",
+   "records": [
+    {
+     "fdc_id": 2707884,
+     "preparation": "prepared",
+     "expect": "Cake or cupcake, red velvet"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "samosa",
+   "records": [
+    {
+     "fdc_id": 2708730,
+     "preparation": "prepared",
+     "expect": "Samosa"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "scallops",
+   "records": [
+    {
+     "fdc_id": 2706356,
+     "preparation": "cooked",
+     "expect": "Scallops, baked or broiled"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "spaghetti_bolognese",
+   "records": [
+    {
+     "fdc_id": 167680,
+     "preparation": "prepared",
+     "expect": "Restaurant, Italian, spaghetti with meat sauce"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "spring_rolls",
+   "records": [
+    {
+     "fdc_id": 2708700,
+     "preparation": "prepared",
+     "expect": "Egg roll, meatless"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "steak",
+   "records": [
+    {
+     "fdc_id": 2705824,
+     "preparation": "cooked",
+     "expect": "Beef, steak, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "sushi",
+   "records": [
+    {
+     "fdc_id": 2708959,
+     "preparation": "prepared",
+     "expect": "Sushi, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "tacos",
+   "records": [
+    {
+     "fdc_id": 2708514,
+     "preparation": "prepared",
+     "expect": "Taco, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "tiramisu",
+   "records": [
+    {
+     "fdc_id": 2705702,
+     "preparation": "prepared",
+     "expect": "Tiramisu"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "waffles",
+   "records": [
+    {
+     "fdc_id": 2708312,
+     "preparation": "prepared",
+     "expect": "Waffle, NFS"
+    }
+   ]
+  }
+ ]
 }
