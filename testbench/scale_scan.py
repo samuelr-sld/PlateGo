@@ -11,6 +11,7 @@ import logging
 import math
 import re
 import threading
+import time
 import uuid
 from collections import OrderedDict
 from datetime import datetime, timezone
@@ -18,9 +19,11 @@ from typing import Callable, Literal, Optional
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .regions import MAX_WEIGHT_G
+
+REGISTRATION_TIMEOUT_S = 120   # registration mode ends if no plate is set down in time
 
 log = logging.getLogger("testbench.scale")
 _STABLE = re.compile(r"^WEIGHT_STABLE:\s*(\d+(?:\.\d+)?)$")
@@ -59,8 +62,11 @@ def foods_from_regions(regions: list[dict], nutri) -> list[dict]:
 
 
 class ScanCoordinator:
-    def __init__(self, run_scan: Callable[[dict], dict], tare_g: float = 0.0, min_net_g: float = 5.0, keep: int = 50):
+    def __init__(self, run_scan: Callable[[dict], dict], tare_g: float = 0.0, min_net_g: float = 5.0, keep: int = 50,
+                 run_register: Optional[Callable[[dict], dict]] = None):
         self._run_scan, self.tare_g, self.min_net_g, self.keep = run_scan, tare_g, min_net_g, keep
+        self._run_register = run_register
+        self.registration: Optional[dict] = None     # plate registration mode: the next placement is an EMPTY plate to save
         self._lock = threading.Lock()
         self._scans: "OrderedDict[str, dict]" = OrderedDict()
         self.armed, self.busy = True, False          # armed: a new plate placement may start a scan
@@ -71,6 +77,16 @@ class ScanCoordinator:
         with self._lock:
             if kind == "empty":
                 self.armed = True                    # a finished scan stays pending; only the next placement is enabled
+                return
+            reg = self.registration
+            if reg is not None and reg["status"] == "waiting" and time.monotonic() > reg["_expires"]:
+                reg.update(status="expired")         # a later placement is probably a meal, not the empty plate
+            if reg is not None and reg["status"] == "waiting" and self._run_register is not None:
+                if self.armed and not self.busy and grams is not None and math.isfinite(grams) and 0 < grams <= MAX_WEIGHT_G:
+                    self.armed, self.busy = False, True
+                    reg.update(status="processing", weight_g=round(grams, 1))
+                    self._thread = threading.Thread(target=self._register, args=(reg,), daemon=True, name="plate-register")
+                    self._thread.start()
                 return
             net = None if grams is None else round(grams - self.tare_g, 1)
             reason = ("duplicate_placement" if not self.armed else "scan_in_progress" if self.busy
@@ -101,6 +117,41 @@ class ScanCoordinator:
         with self._lock:
             scan.update(update)
             self.busy = False
+
+    def _register(self, reg: dict) -> None:
+        try:
+            update = {"status": "done", "plate": self._run_register(dict(reg)), "error": None}
+        except Exception as exc:
+            log.exception("plate registration failed")
+            update = {"status": "error", "error": {"code": "registration_failed", "message": str(exc) or type(exc).__name__}}
+        with self._lock:
+            reg.update(update)
+            self.busy = False
+
+    def request_registration(self, name: str, diameter_mm: Optional[float]) -> dict:
+        with self._lock:
+            if self.busy:
+                raise ValueError("a scan is in progress")
+            self.registration = {"status": "waiting", "name": name, "diameter_mm": diameter_mm, "weight_g": None,
+                                 "plate": None, "error": None, "requested_at": _now(),
+                                 "_expires": time.monotonic() + REGISTRATION_TIMEOUT_S}
+            return self._public_reg()
+
+    def _public_reg(self) -> Optional[dict]:
+        r = self.registration
+        return None if r is None else {k: copy.deepcopy(v) for k, v in r.items() if not k.startswith("_")}
+
+    def cancel_registration(self) -> None:
+        with self._lock:
+            if self.registration and self.registration["status"] == "waiting":
+                self.registration = None
+
+    def registration_status(self) -> Optional[dict]:
+        with self._lock:
+            r = self.registration
+            if r is not None and r["status"] == "waiting" and time.monotonic() > r["_expires"]:
+                r["status"] = "expired"
+            return self._public_reg()
 
     def join(self, timeout: float = 10.0) -> None:
         t = self._thread
@@ -217,7 +268,12 @@ class AckIn(BaseModel):
     outcome: Literal["saved", "rejected"]
 
 
-def build_router(coord: ScanCoordinator, listener: Optional[SerialListener]) -> APIRouter:
+class RegisterIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    diameter_mm: Optional[float] = Field(None, gt=0, le=600)
+
+
+def build_router(coord: ScanCoordinator, listener: Optional[SerialListener], plates=None) -> APIRouter:
     router = APIRouter(tags=["scale"])
 
     def not_found(scan_id):
@@ -243,5 +299,32 @@ def build_router(coord: ScanCoordinator, listener: Optional[SerialListener]) -> 
         except ValueError as exc:
             return JSONResponse({"error": {"code": "scan_processing", "message": str(exc)}}, status_code=409)
         return scan or not_found(scan_id)
+
+    if plates is not None:
+        @router.get("/api/plates")
+        def list_plates():
+            return {"plates": plates.list()}
+
+        @router.delete("/api/plates/{plate_id}")
+        def delete_plate(plate_id: str):
+            if not plates.delete(plate_id):
+                return JSONResponse({"error": {"code": "plate_not_found", "message": f"No plate '{plate_id}'"}}, status_code=404)
+            return {"deleted": plate_id}
+
+        @router.post("/api/plates/registration")
+        def start_registration(body: RegisterIn):
+            try:
+                return coord.request_registration(body.name, body.diameter_mm)
+            except ValueError as exc:
+                return JSONResponse({"error": {"code": "scale_busy", "message": str(exc)}}, status_code=409)
+
+        @router.get("/api/plates/registration")
+        def registration():
+            return {"registration": coord.registration_status()}
+
+        @router.delete("/api/plates/registration")
+        def cancel_registration():
+            coord.cancel_registration()
+            return {"registration": coord.registration_status()}
 
     return router

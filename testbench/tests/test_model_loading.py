@@ -118,3 +118,14 @@ def test_both_models_load_on_cuda():
     assert m.device.type == "cuda" and m.device_fallback_reason is None
     assert next(m.classifier.parameters()).is_cuda
     assert m.info["device"]["gpu_name"]
+
+
+def test_ncnn_export_folder_loads_as_segmentation():
+    """The Raspberry Pi runs the NCNN export (a folder). Ultralytics guesses 'detect' from the folder name unless told."""
+    from testbench.config import REPO_ROOT
+    from testbench.model_loader import load_yolo
+    folder = REPO_ROOT / "weights" / "yolo11s_food_best_ncnn_model"
+    if not folder.is_dir():
+        pytest.skip("NCNN export not present (make it with: yolo export model=weights/yolo11s_food_best.pt format=ncnn imgsz=384,640)")
+    yolo, names = load_yolo(folder)
+    assert yolo.task == "segment" and len(names) > 0

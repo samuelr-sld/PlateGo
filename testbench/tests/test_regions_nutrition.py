@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from testbench.main import create_app
-from testbench.nutrition import NutritionService, connect, serving_nutrition
+from testbench.nutrition import NutritionService, connect, serving_nutrition, MACRO_FIELDS, MICRO_FIELDS
 from testbench.regions import group_by_mask_overlap, mask_iou
 from .conftest import circle_mask, detection, jpeg_bytes, make_pipeline, rect_mask
 
@@ -48,7 +48,7 @@ def nutri(tmp_path):
             (1002, "Test rice, cooked", "SR Legacy", "cooked", 130.0, 2.7, 28.0, 0.3),
             (2001, "Test apple, raw", "Foundation", "raw", 52.0, 0.3, 14.0, None)]
     for r in rows:
-        conn.execute("INSERT INTO foods VALUES (?,?,?,?,?,?,?,?,'reported','2026-01-01')", r)
+        conn.execute("INSERT INTO foods (fdc_id, description, data_source, preparation, energy_kcal, protein_g, carbs_g, fat_g, energy_basis, imported_at) VALUES (?,?,?,?,?,?,?,?,'reported','2026-01-01')", r)
     for tax, label, fdc in [("foodseg103", "red thing", 1001), ("foodseg103", "red thing", 1002), ("foodseg103", "blue thing", 2001),
                             ("food101", "red", 2001)]:
         conn.execute("INSERT INTO label_map VALUES (?,?,?)", (tax, label, fdc))
@@ -134,7 +134,9 @@ def test_multiple_usda_records_require_an_explicit_choice(client):
 def test_serving_needs_a_valid_manual_weight(client):
     client.put(url(client, 1, "identity"), json={"label": "red thing", "fdc_id": 1002})
     r = client.put(url(client, 1, "portion"), json={"weight_g": 150})
-    assert r.json()["nutrition"]["serving"] == {"energy_kcal": 195.0, "protein_g": 4.05, "carbs_g": 42.0, "fat_g": 0.45}
+    serving = r.json()["nutrition"]["serving"]
+    assert {k: serving[k] for k in MACRO_FIELDS} == {"energy_kcal": 195.0, "protein_g": 4.05, "carbs_g": 42.0, "fat_g": 0.45}
+    assert all(serving[k] is None for k in MICRO_FIELDS)          # not in this fixture = unknown, never 0
     for bad in (0, -5, 10_000):
         assert client.put(url(client, 1, "portion"), json={"weight_g": bad}).status_code == 422
     assert client.put(url(client, 1, "portion"), json={"weight_g": None}).json()["nutrition"]["serving"] is None
@@ -142,7 +144,8 @@ def test_serving_needs_a_valid_manual_weight(client):
 
 def test_missing_nutrient_stays_null_not_zero(nutri):
     assert nutri.food(2001)["per_100g"]["fat_g"] is None
-    assert serving_nutrition(nutri.food(2001)["per_100g"], 200) == {"energy_kcal": 104.0, "protein_g": 0.6, "carbs_g": 28.0, "fat_g": None}
+    serving = serving_nutrition(nutri.food(2001)["per_100g"], 200)
+    assert {k: serving[k] for k in MACRO_FIELDS} == {"energy_kcal": 104.0, "protein_g": 0.6, "carbs_g": 28.0, "fat_g": None}
 
 
 def test_unmapped_and_empty_database(tmp_path):

@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import hmac
 import logging
+import math
 from contextlib import asynccontextmanager
 from pathlib import Path
+from dataclasses import replace
 from typing import Annotated, Literal, Optional
 
 import cv2
@@ -28,6 +30,9 @@ from .meal_log import MealLog
 from .nutrition import NutritionService, norm_label
 from .plate_detection import AutoPlateDetectionService
 from .plate_localization import PlateLocalizer
+from .plate_analysis import PlateGeometry
+from .plate_registry import PlateRegistry
+from .sync_store import SyncStore, build_router as build_sync_router
 from .regions import MAX_WEIGHT_G, RegionRecord, meal_totals
 from .result_store import ResultStore, ResultTooLarge
 from .scale_scan import ScanCoordinator, SerialListener, build_router as build_scale_router, foods_from_regions
@@ -138,14 +143,61 @@ def create_app(settings: Settings | None = None, pipeline=None, nutrition: Nutri
     calibrations = CalibrationStore(settings.camera_state_file)
     detector = AutoPlateDetectionService()
     localizer = PlateLocalizer(settings, calibrations, detector)
+    plates = PlateRegistry(settings.meals_db)
+
+    def capture_rgb():
+        raw = calibrations.selected_camera()
+        frame = camera.capture(parse_source(raw if raw is not None else settings.camera_source))
+        return frame, frame.info()["camera_id"], cv2.cvtColor(frame.bgr, cv2.COLOR_BGR2RGB)
+
+    def localize_plate(rgb, camera_id):
+        out = localizer.localize(rgb, camera_id)
+        if out["status"] != "localized":
+            return None, None
+        p = out["plate"]
+        return PlateGeometry(p["center_x"], p["center_y"], p["radius_px"], p["image_width"], p["image_height"]), out["source"]
+
+    def run_register(reg: dict) -> dict:
+        """Plate registration: the empty plate's stable weight, rim look and size under the fixed camera."""
+        _, camera_id, rgb = capture_rgb()
+        geo, _ = localize_plate(rgb, camera_id)
+        if geo is None:
+            raise RuntimeError("The plate rim was not found. Centre the plate under the camera and try again.")
+        return plates.add(name=reg["name"], weight_g=reg["weight_g"], diameter_mm=reg["diameter_mm"], camera_id=camera_id, rgb=rgb, geo=geo)
+
+    def recognise(rgb, camera_id, gross_g):
+        geo, source = localize_plate(rgb, camera_id)
+        if geo is None:
+            return {"status": "none", "plate": None, "candidates": [], "reason": "plate_not_localized"}, None, None
+        m = plates.match(rgb, geo, camera_id, gross_g, settings.scale_min_net_g)
+        if m["plate"] and m["plate"]["diameter_mm"]:
+            geo = replace(geo, plate_diameter_mm=m["plate"]["diameter_mm"])
+        return {**m, "reason": None}, geo, source
+
+    def pie(analysis: dict, geo: PlateGeometry) -> dict:
+        """Slices of the WHOLE plate (each food + the empty part), so the phone only draws them."""
+        d = geo.plate_diameter_mm
+        plate_cm2 = round(math.pi * (d / 20.0) ** 2, 1) if d else None
+        slices = [{"region_id": r["region_id"], "label": r["label"], "plate_pct": round(r["area"]["plate_coverage_pct"], 1),
+                   "cm2": None if r["area"]["attributed_area_cm2"] is None else round(r["area"]["attributed_area_cm2"], 1)}
+                  for r in analysis["regions"] if r["area"] and r["area"]["attributed_area_px"] > 0]
+        empty = round(max(0.0, 100.0 - sum(x["plate_pct"] for x in slices)), 1)
+        slices.append({"region_id": None, "label": "empty", "plate_pct": empty,
+                       "cm2": None if plate_cm2 is None else round(plate_cm2 * empty / 100.0, 1)})
+        return {"plate_cm2": plate_cm2, "food_pct": round(100.0 - empty, 1), "slices": slices,
+                "note": "Share of the plate each food covers in the photo. Area is not weight."}
 
     def run_scan(scan: dict) -> dict:
         """Scale-triggered scan: the same camera.capture + InferencePipeline.process_upload the manual testbench uses."""
         pipe = app.state.pipeline
         if pipe is None or not getattr(pipe, "ready", False):
             raise RuntimeError(app.state.load_error or "Models are not loaded yet")
-        raw = calibrations.selected_camera()
-        frame = camera.capture(parse_source(raw if raw is not None else settings.camera_source))
+        frame, camera_id, rgb = capture_rgb()
+        plate, geo, plate_source = recognise(rgb, camera_id, scan["measured_total_grams"])
+        net, tare = scan["net_grams"], scan["tare_g"]
+        if plate["status"] == "matched":       # uncertain/none keep the fallback tare: a wrong plate would silently skew calories
+            tare = plate["plate"]["weight_g"]
+            net = round(scan["measured_total_grams"] - tare, 1)
         ok, buf = cv2.imencode(".jpg", frame.bgr, [cv2.IMWRITE_JPEG_QUALITY, 95])
         if not ok:
             raise RuntimeError("Could not encode the captured frame")
@@ -154,12 +206,23 @@ def create_app(settings: Settings | None = None, pipeline=None, nutrition: Nutri
             raise RuntimeError(record.error)
         store.add(record)
         log.info("scan %s stored result %s (store now holds %d)", scan["scan_id"], record.result_id, store.stats()["count"])
+        area = None
+        if geo is not None:
+            with store.lock:
+                record.plate = {"geometry": geo.scaled_to(record.image["width"], record.image["height"]),
+                                "input": {**geo.to_dict(), "source": plate_source, "saved_plate_id": (plate["plate"] or {}).get("id"),
+                                          "camera_id": camera_id, "set_at": plate_session.now()}}
+                try:
+                    a = plate_session.compute(record, settings, nutri)
+                    area = pie(a, record.plate["geometry"]) if a["plate_analysis"] else None
+                except Exception:              # the pie is a bonus; never fail the scan over it
+                    log.exception("scan %s: plate area failed", scan["scan_id"])
         foods = foods_from_regions(record.to_detail(nutri)["regions"], nutri)
         # One food: the plate's net weight is its portion. Several: no per-food weights are invented; the user allocates them.
-        return {"result_id": record.result_id, "camera_id": frame.info()["camera_id"], "foods": foods, "needs_manual_food": not foods,
-                "suggested_grams": scan["net_grams"] if len(foods) == 1 else None}
+        return {"result_id": record.result_id, "camera_id": camera_id, "foods": foods, "needs_manual_food": not foods,
+                "net_grams": net, "tare_g": tare, "plate": plate, "area": area, "suggested_grams": net if len(foods) == 1 else None}
 
-    coordinator = ScanCoordinator(run_scan, settings.scale_tare_g, settings.scale_min_net_g)
+    coordinator = ScanCoordinator(run_scan, settings.scale_tare_g, settings.scale_min_net_g, run_register=run_register)
     store.protected = coordinator.active_result_ids
     listener = SerialListener(settings.scale_port, settings.scale_baud, coordinator.handle) if settings.scale_enabled else None
 
@@ -225,8 +288,8 @@ def create_app(settings: Settings | None = None, pipeline=None, nutrition: Nutri
             # Reachable from the Wi-Fi: only the scan routes, and only with the token. The rest of the testbench stays laptop-only.
             # The laptop itself counts as local even when it browses to its own Wi-Fi address (client IP == the address it connected to).
             if request.client and request.client.host not in ("127.0.0.1", "::1", (request.scope.get("server") or (None,))[0]):
-                if not request.url.path.startswith(("/api/scale/", "/api/scans/")):
-                    return JSONResponse(_error_body("forbidden", "Only the scan API is available over the network."), status_code=403)
+                if not request.url.path.startswith(("/api/scale/", "/api/scans/", "/api/plates", "/api/sync/")):
+                    return JSONResponse(_error_body("forbidden", "Only the scan, plate and sync APIs are available over the network."), status_code=403)
                 if not hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {pairing}".encode()):
                     return JSONResponse(_error_body("unauthorized", "Missing or wrong pairing token."), status_code=401)
             return await call_next(request)
@@ -552,7 +615,8 @@ def create_app(settings: Settings | None = None, pipeline=None, nutrition: Nutri
             raise ApiError(404, "meal_not_found", f"No saved meal '{meal_id}'")
         return meal
 
-    app.include_router(build_scale_router(coordinator, listener))
+    app.include_router(build_scale_router(coordinator, listener, plates))
+    app.include_router(build_sync_router(SyncStore(settings.meals_db)))
     app.include_router(build_camera_router(settings, camera, calibrations, detector, localizer))
 
     # ----------------------------------------------------------------- UI

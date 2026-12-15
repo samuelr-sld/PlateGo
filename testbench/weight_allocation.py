@@ -111,10 +111,6 @@ class AllocationResult:
     def mass_conserved(self) -> bool:
         return self.status == "complete"
 
-    @property
-    def is_complete(self) -> bool:
-        return self.status == "complete"
-
     def to_dict(self) -> dict:
         return {"status": self.status, "mass_conserved": self.mass_conserved, "measurement": self.measurement.to_dict(),
                 "allocated_weight_g": self.allocated_weight_g, "unresolved_weight_g": self.unresolved_weight_g,
