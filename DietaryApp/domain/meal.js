@@ -5,6 +5,8 @@
 //         items: FoodItem[], source: { kind, ref? }, revision: { rev, updatedAt }, deletedAt: ms|null }
 // FoodItem: { id, name, grams, per100g: { calories, protein, carbs, fat } } (each nutrient number|null)
 
+import { MICRO_FIELDS, knownMicroOrNull } from './micronutrients.js';
+
 export const NUTRIENTS = ['calories', 'protein', 'carbs', 'fat'];
 export const CATEGORIES = ['breakfast', 'lunch', 'dinner', 'snack', 'unknown'];
 export const SOURCE_KINDS = ['camera', 'manual', 'legacy', 'sample']; // sample = on-device demo data, never synced
@@ -84,7 +86,10 @@ export const validateMeal = (m) => {
     m.items.forEach((it, i) => {
       if (typeof it?.id !== 'string' || !it.id) e.push(`items[${i}].id required`);
       if (typeof it?.name !== 'string' || !it.name) e.push(`items[${i}].name required`);
-      try { scale(it?.per100g, it?.grams); } catch (err) { e.push(`items[${i}]: ${err.message}`); }
+      try {
+        scale(it?.per100g, it?.grams);
+        for (const k of MICRO_FIELDS) knownMicroOrNull(it?.per100g?.[k], k);
+      } catch (err) { e.push(`items[${i}]: ${err.message}`); }
     });
   }
   return e;

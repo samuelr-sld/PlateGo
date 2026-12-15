@@ -1,7 +1,8 @@
 // Local source of truth for canonical meals. Every write updates the meal and its outbox row
 // in one exclusive transaction. Reads and writes are scoped to the current identity:
-// a Firebase UID (owned rows) or, before any sign-in, rows still pending ownership.
+// a local owner ID (owned rows) or, before assignment, rows still pending ownership.
 import { mealTotals, validateMeal, localDayKey, softDelete, CATEGORIES } from '../domain/meal.js';
+import { MICRO_FIELDS, mealMicroSummary } from '../domain/micronutrients.js';
 import { normalizePreferences, DEFAULT_PREFERENCES } from '../domain/preferences.js';
 
 export class RevisionConflictError extends Error {}
@@ -15,28 +16,43 @@ const BOUND_UID = 'bound_uid';
 const MAX_ASSISTANT_MESSAGES = 200;
 const cursorKey = (uid) => `pull_cursor:${uid}`;
 
-const rowToMeal = (r) => ({
-  id: r.id,
-  ownerStatus: r.owner_status,
-  ownerUid: r.owner_uid,
-  loggedAt: r.logged_at,
-  tzOffsetMin: r.tz_offset_min,
-  dayKey: r.day_key,
-  category: r.category,
-  items: JSON.parse(r.items_json),
-  totals: { calories: r.calories, protein: r.protein, carbs: r.carbs, fat: r.fat },
-  source: { kind: r.source_kind, ref: r.source_ref },
-  originalScan: r.original_scan_json == null ? null : JSON.parse(r.original_scan_json),
-  revision: { rev: r.rev, updatedAt: r.updated_at },
-  remoteRev: r.remote_rev,
-  createdAt: r.created_at,
-  deletedAt: r.deleted_at,
-});
+const rowToMeal = (r) => {
+  const items = JSON.parse(r.items_json);
+  const micros = r.micros_json != null
+    ? JSON.parse(r.micros_json)
+    : Object.fromEntries(MICRO_FIELDS.map((k) => [k, mealMicroSummary(items).nutrients[k].total]));
+  return {
+    id: r.id,
+    ownerStatus: r.owner_status,
+    ownerUid: r.owner_uid,
+    loggedAt: r.logged_at,
+    tzOffsetMin: r.tz_offset_min,
+    dayKey: r.day_key,
+    category: r.category,
+    items,
+    totals: { calories: r.calories, protein: r.protein, carbs: r.carbs, fat: r.fat },
+    micros,
+    source: { kind: r.source_kind, ref: r.source_ref },
+    originalScan: r.original_scan_json == null ? null : JSON.parse(r.original_scan_json),
+    revision: { rev: r.rev, updatedAt: r.updated_at },
+    remoteRev: r.remote_rev,
+    createdAt: r.created_at,
+    deletedAt: r.deleted_at,
+  };
+};
 
 export const createMealRepository = (db) => {
   let uid = null;
+  let hasMicrosTable = false;
   const listeners = new Set();
   const emit = () => listeners.forEach((fn) => fn());
+
+  const supportsMicros = async (conn = db) => {
+    if (hasMicrosTable) return true;
+    const row = await conn.getFirstAsync("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'meal_micros'");
+    if (row) hasMicrosTable = true;
+    return hasMicrosTable;
+  };
 
   // expo-sqlite runs each exclusive transaction on its own connection and a second concurrent writer
   // fails with "database is locked", so transactions (user edits and background sync) run one at a time.
@@ -85,9 +101,25 @@ export const createMealRepository = (db) => {
       [meal.id, op, editId, meal.revision.rev, meal.remoteRev ?? null, now, now]
     );
 
+  const upsertMealMicros = async (txn, mealId, items) => {
+    const summary = mealMicroSummary(items);
+    const totals = Object.fromEntries(MICRO_FIELDS.map((k) => [k, summary.nutrients[k].total]));
+    if (!(await supportsMicros(txn))) return totals;
+    const missing = Object.fromEntries(MICRO_FIELDS.map((k) => [k, summary.nutrients[k].missingFoods]));
+    await txn.runAsync(
+      `INSERT INTO meal_micros (meal_id, micros_json, missing_json) VALUES (?, ?, ?)
+       ON CONFLICT (meal_id) DO UPDATE SET micros_json = excluded.micros_json, missing_json = excluded.missing_json`,
+      [mealId, JSON.stringify(totals), JSON.stringify(missing)]
+    );
+    return totals;
+  };
+
   const loadOwned = async (conn, id) => {
     const [clause, params] = owner();
-    const row = await conn.getFirstAsync(`SELECT * FROM meals WHERE id = ? AND ${clause}`, [id, ...params]);
+    const sql = (await supportsMicros(conn))
+      ? `SELECT meals.*, meal_micros.micros_json FROM meals LEFT JOIN meal_micros ON meal_micros.meal_id = meals.id WHERE meals.id = ? AND ${clause}`
+      : `SELECT * FROM meals WHERE id = ? AND ${clause}`;
+    const row = await conn.getFirstAsync(sql, [id, ...params]);
     return row ? rowToMeal(row) : null;
   };
 
@@ -139,6 +171,7 @@ export const createMealRepository = (db) => {
           m.revision.updatedAt, m.deletedAt]
       );
     }
+    await upsertMealMicros(txn, m.id, m.items);
   };
 
   // One open conflict per meal; a newer remote version replaces the stored one.
@@ -183,6 +216,7 @@ export const createMealRepository = (db) => {
           next.revision.rev, now, next.deletedAt, id, expectedRev]
       );
       if (r.changes !== 1) throw new RevisionConflictError(`meal ${id} changed concurrently`);
+      next.micros = await upsertMealMicros(txn, id, next.items);
       await upsertOutbox(txn, next, op, now, await uuid(txn));
       saved = next;
     });
@@ -222,11 +256,70 @@ export const createMealRepository = (db) => {
       return result;
     },
 
+    // Resolves the local owner ID (reusing any prior owner id so existing meals stay visible, or
+    // generating a fresh UUID once) and runs the one-time backup migration from Firestore -> testbench.
+    async ensureLocalIdentity() {
+      let result;
+      await tx(async (txn) => {
+        const bound = (await txn.getFirstAsync('SELECT value FROM sync_state WHERE key = ?', [BOUND_UID]))?.value;
+        const fromMeals = bound ? null : (await txn.getFirstAsync('SELECT owner_uid FROM meals WHERE owner_uid IS NOT NULL LIMIT 1'))?.owner_uid;
+        const fromPrefs = (bound || fromMeals) ? null : (await txn.getFirstAsync("SELECT owner_key FROM user_preferences WHERE owner_key != '' LIMIT 1"))?.owner_key;
+        const fromChat = (bound || fromMeals || fromPrefs) ? null : (await txn.getFirstAsync("SELECT owner_key FROM assistant_messages WHERE owner_key != '' LIMIT 1"))?.owner_key;
+        const localUid = bound || fromMeals || fromPrefs || fromChat || await uuid(txn);
+        await txn.runAsync('INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)', [BOUND_UID, localUid]);
+
+        const adopted = (await txn.runAsync(
+          "UPDATE meals SET owner_status = 'owned', owner_uid = ? WHERE owner_status = 'pending'", [localUid]
+        )).changes;
+        await txn.runAsync(
+          "UPDATE user_preferences SET owner_key = ? WHERE owner_key = '' AND NOT EXISTS (SELECT 1 FROM user_preferences WHERE owner_key = ?)",
+          [localUid, localUid]
+        );
+        await txn.runAsync(
+          "UPDATE assistant_messages SET owner_key = ? WHERE owner_key = ''",
+          [localUid]
+        );
+
+        let requeued = 0;
+        let migrated = false;
+        const done = await txn.getFirstAsync("SELECT value FROM sync_state WHERE key = 'sync_migrated_v1'");
+        if (!done) {
+          migrated = true;
+          await txn.runAsync('DELETE FROM sync_state WHERE key = ?', [cursorKey(localUid)]);
+          await txn.runAsync('UPDATE meals SET remote_rev = NULL WHERE owner_uid = ?', [localUid]);
+          await txn.runAsync(
+            'UPDATE outbox SET base_remote_rev = NULL, attempts = 0, last_error = NULL, next_attempt_at = NULL WHERE meal_id IN (SELECT id FROM meals WHERE owner_uid = ?)',
+            [localUid]
+          );
+          await txn.runAsync('DELETE FROM sent_edits WHERE meal_id IN (SELECT id FROM meals WHERE owner_uid = ?)', [localUid]);
+          const missing = await txn.getAllAsync(
+            "SELECT id, rev, deleted_at FROM meals WHERE owner_uid = ? AND source_kind != 'sample' AND id NOT IN (SELECT meal_id FROM outbox)",
+            [localUid]
+          );
+          const now = Date.now();
+          for (const r of missing) {
+            await txn.runAsync(
+              'INSERT INTO outbox (meal_id, op, edit_id, meal_rev, base_remote_rev, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+              [r.id, r.deleted_at != null ? 'delete' : 'upsert', await uuid(txn), r.rev, now, now]
+            );
+            requeued++;
+          }
+          await txn.runAsync("INSERT OR REPLACE INTO sync_state (key, value) VALUES ('sync_migrated_v1', '1')");
+        }
+        result = { uid: localUid, adopted, requeued, migrated };
+      });
+      uid = result.uid;
+      emit();
+      return result;
+    },
+
     async listMeals({ fromDayKey = '0000-00-00', toDayKey = '9999-99-99' } = {}) {
       const [clause, params] = owner();
+      const select = (await supportsMicros())
+        ? 'SELECT meals.*, meal_micros.micros_json FROM meals LEFT JOIN meal_micros ON meal_micros.meal_id = meals.id'
+        : 'SELECT * FROM meals';
       const rows = await db.getAllAsync(
-        `SELECT * FROM meals WHERE ${clause} AND deleted_at IS NULL AND day_key BETWEEN ? AND ?
-         ORDER BY logged_at DESC`,
+        `${select} WHERE ${clause} AND deleted_at IS NULL AND day_key BETWEEN ? AND ? ORDER BY logged_at DESC`,
         [...params, fromDayKey, toDayKey]
       );
       return rows.map(rowToMeal);
@@ -234,8 +327,11 @@ export const createMealRepository = (db) => {
 
     async listUndated() {
       const [clause, params] = owner();
+      const select = (await supportsMicros())
+        ? 'SELECT meals.*, meal_micros.micros_json FROM meals LEFT JOIN meal_micros ON meal_micros.meal_id = meals.id'
+        : 'SELECT * FROM meals';
       const rows = await db.getAllAsync(
-        `SELECT * FROM meals WHERE ${clause} AND deleted_at IS NULL AND day_key IS NULL ORDER BY created_at DESC`,
+        `${select} WHERE ${clause} AND deleted_at IS NULL AND day_key IS NULL ORDER BY created_at DESC`,
         params
       );
       return rows.map(rowToMeal);
@@ -281,6 +377,8 @@ export const createMealRepository = (db) => {
               meal.source.kind, meal.source.ref,
               meal.originalScan === null ? null : JSON.stringify(meal.originalScan), now, now]
           );
+          await upsertMealMicros(txn, meal.id, items);
+          meal.micros = Object.fromEntries(MICRO_FIELDS.map((k) => [k, mealMicroSummary(items).nutrients[k].total]));
           await upsertOutbox(txn, meal, 'upsert', now, await uuid(txn));
         });
       } catch (e) {
@@ -348,7 +446,10 @@ export const createMealRepository = (db) => {
       await tx(async (txn) => {
         assertIdentity(syncUid);
         const ob = await txn.getFirstAsync('SELECT * FROM outbox WHERE meal_id = ?', [mealId]);
-        const row = await txn.getFirstAsync('SELECT * FROM meals WHERE id = ? AND owner_uid = ?', [mealId, syncUid]);
+        const sql = (await supportsMicros(txn))
+          ? 'SELECT meals.*, meal_micros.micros_json FROM meals LEFT JOIN meal_micros ON meal_micros.meal_id = meals.id WHERE meals.id = ? AND owner_uid = ?'
+          : 'SELECT * FROM meals WHERE id = ? AND owner_uid = ?';
+        const row = await txn.getFirstAsync(sql, [mealId, syncUid]);
         if (!ob || !row) return;
         await txn.runAsync('INSERT OR IGNORE INTO sent_edits (meal_id, edit_id) VALUES (?, ?)', [mealId, ob.edit_id]);
         const sent = await txn.getAllAsync('SELECT edit_id FROM sent_edits WHERE meal_id = ?', [mealId]);
@@ -541,7 +642,7 @@ export const createMealRepository = (db) => {
 
     // Keep cloud: the stored remote version replaces the local meal and the pending edit is dropped.
     // Keep local: the pending edit is rebased onto the remote rev the user compared against; the next
-    // push re-checks that rev inside a Firestore transaction and reopens the conflict if it moved again.
+    // push re-checks that rev on the sync server and reopens the conflict if it moved again.
     async resolveConflict(conflictId, keep) {
       if (keep !== 'cloud' && keep !== 'local') throw new TypeError('keep must be cloud or local');
       await tx(async (txn) => {

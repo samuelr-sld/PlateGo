@@ -10,9 +10,19 @@ export const color = {
   track: 'rgba(15, 31, 23, 0.10)',
 };
 
-export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
-export const radius = { sm: 12, md: 16, lg: 24, pill: 999 };
+export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 };
+export const radius = { md: 12, lg: 24, pill: 999 };
 export const MIN_TOUCH = 44;
+
+export const motion = {
+  enter: 220,
+  exit: 176, // 20% shorter than entrance
+  move: 200,
+  stagger: 30,
+  pressScale: 0.97,
+  popoverStart: 0.95,
+  pulse: 180,
+};
 
 // System font (SF Pro on iPhone). Sizes never drop below 12; numbers use tabular figures so totals don't jitter.
 export const type = {
@@ -32,7 +42,7 @@ export const type = {
 export const glass = {
   card: { intensity: 85, tint: 'systemUltraThinMaterialLight', fill: ['rgba(255,255,255,0.50)', 'rgba(255,255,255,0.26)'], solid: 'rgba(255,255,255,0.94)', radius: radius.lg },
   hero: { intensity: 95, tint: 'systemThinMaterialLight', fill: ['rgba(255,255,255,0.55)', 'rgba(255,255,255,0.30)'], solid: 'rgba(255,255,255,0.96)', radius: 28 },
-  bar: { intensity: 100, tint: 'systemThinMaterialLight', fill: ['rgba(255,255,255,0.55)', 'rgba(255,255,255,0.35)'], solid: 'rgba(255,255,255,0.97)', radius: 32 },
+  bar: { intensity: 100, tint: 'systemThinMaterialLight', fill: ['rgba(255,255,255,0.55)', 'rgba(255,255,255,0.35)'], solid: '#FFFFFF', radius: 32 },
   border: 'rgba(255,255,255,0.75)',
   // Kept faint: on iOS a translucent card's own shadow shows through it and greys the glass.
   shadow: { shadowColor: '#0F3D2B', shadowOpacity: 0.08, shadowRadius: 20, shadowOffset: { width: 0, height: 8 }, elevation: 3 },

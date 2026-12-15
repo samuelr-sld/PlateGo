@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  StyleSheet, Text, View, TouchableOpacity, ScrollView, SafeAreaView, TextInput, ActivityIndicator,
+  StyleSheet, Text, View, ScrollView, SafeAreaView, TextInput, ActivityIndicator,
   KeyboardAvoidingView, Platform, Alert, AppState,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -8,19 +8,15 @@ import { createNutritionTools } from '../domain/nutritionTools';
 import { ask, HISTORY_MESSAGES } from '../ai/assistant';
 import { createGatewayProvider, createMockProvider, normalizeBaseUrl, newId } from '../ai/providers';
 import { ChartView } from './Charts';
+import { Backdrop, Banner, Button, Chip, Glass, Icon, Press, SheetHeader } from './glass';
+import { color, MIN_TOUCH, radius, space, tone, type } from './theme';
 
 // Connection settings live apart from conversation records, so a token is never stored in a message.
 // shortcut: AsyncStorage is plain text on the device; move the token to expo-secure-store before non-demo use.
 const SETTINGS_KEY = 'platego.assistant.settings';
 const DEFAULTS = { provider: 'laptop', baseUrl: '', token: '' };
 const STARTERS = ['Analyze my week', 'Chart my protein this week', 'Compare this week and last week', 'Suggest a meal'];
-const STATUS_COLOR = { checking: '#94a3b8', ok: '#10b981', down: '#dc2626' };
-
-const Chip = ({ label, onPress, on, disabled }) => (
-  <TouchableOpacity style={[s.chip, on && s.chipOn, disabled && { opacity: 0.4 }]} onPress={onPress} disabled={disabled} accessibilityRole="button">
-    <Text style={[s.chipText, on && s.chipTextOn]}>{label}</Text>
-  </TouchableOpacity>
-);
+const STATUS_COLOR = { checking: color.inkMuted, ok: color.ok, down: color.danger };
 
 export default function AssistantScreen({ repo, today, onClose }) {
   const [settings, setSettings] = useState(null);
@@ -121,146 +117,191 @@ export default function AssistantScreen({ repo, today, onClose }) {
   const last = messages[messages.length - 1];
 
   const bubble = (m, key) => (m.role === 'user' ? (
-    <View key={key} style={[s.bubble, s.user]}><Text style={s.userText}>{m.text}</Text></View>
+    <View key={key} style={[s.bubble, s.user]}><Text style={[type.body, { color: color.onEmerald }]}>{m.text}</Text></View>
   ) : (
-    <View key={key} style={[s.bubble, s.bot]}>
-      {!!m.notice && <Text style={s.notice}>⚠ {m.notice}</Text>}
-      <Text style={s.botText}>{m.text}</Text>
+    <Glass key={key} style={s.botWrap}>
+      {!!m.notice && (
+        <View style={s.inlineRow}>
+          <Icon name="alert" color={color.warn} size={15} />
+          <Text style={[type.caption, { color: color.warn, fontWeight: '700', flex: 1 }]}>{m.notice}</Text>
+        </View>
+      )}
+      <Text style={[type.body, { color: color.ink }]}>{m.text}</Text>
       {!!m.facts && (
-        <TouchableOpacity onPress={() => setOpenFacts((o) => ({ ...o, [key]: !o[key] }))} accessibilityRole="button">
-          <Text style={s.link}>{openFacts[key] ? '▾' : '▸'} Figures from your diary</Text>
+        <Press onPress={() => setOpenFacts((o) => ({ ...o, [key]: !o[key] }))} accessibilityRole="button" accessibilityState={{ expanded: !!openFacts[key] }} hitSlop={{ top: 10, bottom: 10 }} style={s.factsBtn}>
+          <View style={s.inlineRow}>
+            <Icon name={openFacts[key] ? 'chevronDown' : 'chevronRight'} color={color.emerald} size={15} />
+            <Text style={[type.caption, { color: color.emerald, fontWeight: '700' }]}>Figures from your diary</Text>
+          </View>
           {openFacts[key] && <Text style={s.facts}>{m.facts}</Text>}
-        </TouchableOpacity>
+        </Press>
       )}
       {(m.charts ?? []).map((c, i) => <View key={i} style={s.chart}><ChartView chart={c} /></View>)}
-      {(m.notes ?? []).map((n) => <Text key={n} style={s.noteLine}>• {n}</Text>)}
+      {(m.notes ?? []).map((n) => <Text key={n} style={[type.caption, { color: color.inkMuted, marginTop: 3 }]}>• {n}</Text>)}
       <View style={s.metaRow}>
-        <Text style={s.meta}>
+        <Text style={[type.caption, { flex: 1, color: color.inkMuted }]}>
           {m.source === 'model' ? `Laptop AI · ${m.model ?? ''} · numbers checked against your diary` : m.errorCode === 'cancelled' || m.errorCode === 'internal' ? '' : 'Built-in answer from your diary (no AI)'}
         </Text>
         {!!m.errorCode && m.question && !busy && (
-          <TouchableOpacity onPress={() => send(m.question)} accessibilityRole="button"><Text style={s.retry}>↻ Retry</Text></TouchableOpacity>
+          <Press onPress={() => send(m.question)} accessibilityRole="button" hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }} style={s.inlineRow}>
+            <Icon name="refresh" color={color.emerald} size={15} />
+            <Text style={[type.footnote, { color: color.emerald, fontWeight: '700' }]}>Retry</Text>
+          </Press>
         )}
       </View>
-    </View>
+    </Glass>
   ));
 
   return (
-    <SafeAreaView style={s.container}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={s.header}>
-          <View style={s.banner}>
-            <Text style={s.bannerTitle}>NUTRITION ASSISTANT</Text>
-            <TouchableOpacity onPress={onClose} style={s.closeBtn} accessibilityLabel="Close"><Text style={s.closeText}>✕</Text></TouchableOpacity>
-          </View>
-          <View style={s.statusRow}>
-            <View style={[s.dot, { backgroundColor: STATUS_COLOR[status.state] }]} />
-            <Text style={s.statusText} numberOfLines={2}>{provider.label}: {status.message}</Text>
-            <TouchableOpacity onPress={check} accessibilityLabel="Check connection"><Text style={s.link}>Test</Text></TouchableOpacity>
-            <TouchableOpacity onPress={() => setShowSettings((v) => !v)}><Text style={s.link}>Settings</Text></TouchableOpacity>
-            {messages.length > 0 && <TouchableOpacity onPress={clear} disabled={busy}><Text style={[s.link, { color: '#dc2626' }]}>Clear</Text></TouchableOpacity>}
-          </View>
-          {storageError && <Text style={s.warn}>Conversation history could not be read or saved on this device; answers still work.</Text>}
-        </View>
-
-        {showSettings && (
-          <View style={s.settings}>
-            <View style={s.row}>
-              <Chip label="Laptop AI (Ollama)" on={draft.provider === 'laptop'} onPress={() => setDraft({ ...draft, provider: 'laptop' })} />
-              <Chip label="Built-in only (no AI)" on={draft.provider === 'offline'} onPress={() => setDraft({ ...draft, provider: 'offline' })} />
-            </View>
-            {draft.provider === 'laptop' && (
-              <>
-                <TextInput style={s.field} value={draft.baseUrl} onChangeText={(v) => setDraft({ ...draft, baseUrl: v })} placeholder="http://192.168.1.20:8100"
-                  autoCapitalize="none" autoCorrect={false} keyboardType="url" accessibilityLabel="Gateway address" />
-                <TextInput style={s.field} value={draft.token} onChangeText={(v) => setDraft({ ...draft, token: v })} placeholder="Pairing token"
-                  autoCapitalize="none" autoCorrect={false} secureTextEntry accessibilityLabel="Pairing token" />
-                <Text style={s.hint}>Run "python -m ai_gateway" on the laptop: it prints both values. Phone and laptop must be on the same Wi-Fi. Only short summaries for each question are sent, never your whole diary.</Text>
-              </>
-            )}
-            <TouchableOpacity style={s.saveBtn} onPress={saveSettings}><Text style={s.saveText}>Save & test</Text></TouchableOpacity>
-          </View>
-        )}
-
-        <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 14 }} onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}>
-          {messages.length === 0 && (
-            <View style={s.empty}>
-              <Text style={s.emptyTitle}>Ask about your meals</Text>
-              <Text style={s.emptyText}>Answers and charts are computed from the meals saved on this phone. The AI only explains them, and every number is checked against your diary.</Text>
-              <View style={[s.row, { justifyContent: 'center', marginTop: 10 }]}>
-                {STARTERS.map((q) => <Chip key={q} label={q} onPress={() => send(q)} disabled={busy} />)}
+    <Backdrop>
+      <SafeAreaView style={{ flex: 1 }}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={s.header}>
+            <SheetHeader title="Nutrition assistant" onClose={onClose} />
+            <Glass padded={false}>
+              <View style={s.statusRow}>
+                <View style={[s.dot, { backgroundColor: STATUS_COLOR[status.state] }]} />
+                <Text style={[type.caption, { flex: 1, color: color.ink }]} numberOfLines={2}>{provider.label}: {status.message}</Text>
+                <Press onPress={check} accessibilityRole="button" accessibilityLabel="Check connection" hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} style={s.linkBtn}>
+                  <Icon name="refresh" color={color.emerald} size={14} />
+                  <Text style={s.link}>Test</Text>
+                </Press>
+                <Press onPress={() => setShowSettings((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: showSettings }} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} style={s.linkBtn}>
+                  <Icon name="sliders" color={color.emerald} size={14} />
+                  <Text style={s.link}>Settings</Text>
+                </Press>
+                {messages.length > 0 && (
+                  <Press onPress={clear} disabled={busy} accessibilityRole="button" accessibilityState={{ disabled: busy }} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} style={s.linkBtn}>
+                    <Icon name="trash" color={color.danger} size={14} />
+                    <Text style={[s.link, { color: color.danger }]}>Clear</Text>
+                  </Press>
+                )}
               </View>
-            </View>
-          )}
-          {messages.map((m, i) => bubble(m, `${i}-${m.role}`))}
-          {busy && (
-            <View style={[s.bubble, s.bot, s.row]}>
-              <ActivityIndicator size="small" color="#10b981" />
-              <Text style={s.botText}>  {provider.id === 'laptop' ? 'Asking the laptop AI…' : 'Reading your diary…'}</Text>
-            </View>
-          )}
-          {!busy && last?.role === 'assistant' && last.followUps?.length > 0 && (
-            <View style={[s.row, { marginTop: 4 }]}>{last.followUps.map((q) => <Chip key={q} label={q} onPress={() => send(q)} />)}</View>
-          )}
-        </ScrollView>
+            </Glass>
+            {storageError && <Banner title="History unavailable" body="Conversation history could not be read or saved on this device; answers still work." />}
+          </View>
 
-        <View style={s.inputRow}>
-          <TextInput style={s.input} value={input} onChangeText={setInput} placeholder="Ask about your nutrition…" editable={!busy}
-            onSubmitEditing={() => send(input)} returnKeyType="send" maxLength={500} accessibilityLabel="Question" />
-          {busy ? (
-            <TouchableOpacity style={[s.sendBtn, { backgroundColor: '#dc2626' }]} onPress={() => abortRef.current?.abort()} accessibilityLabel="Stop">
-              <Text style={s.sendText}>Stop</Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity style={[s.sendBtn, !input.trim() && { opacity: 0.4 }]} onPress={() => send(input)} disabled={!input.trim()} accessibilityLabel="Send">
-              <Text style={s.sendText}>Send</Text>
-            </TouchableOpacity>
+          {showSettings && (
+            <Glass style={{ marginHorizontal: space.lg, marginTop: space.sm }}>
+              <View style={{ gap: space.sm }}>
+                <View style={s.row}>
+                  <Chip label="Laptop AI (Ollama)" selected={draft.provider === 'laptop'} onPress={() => setDraft({ ...draft, provider: 'laptop' })} />
+                  <Chip label="Built-in only (no AI)" selected={draft.provider === 'offline'} onPress={() => setDraft({ ...draft, provider: 'offline' })} />
+                </View>
+                {draft.provider === 'laptop' && (
+                  <>
+                    <TextInput style={s.field} value={draft.baseUrl} onChangeText={(v) => setDraft({ ...draft, baseUrl: v })} placeholder="http://192.168.1.20:8100"
+                      placeholderTextColor={color.inkFaint} autoCapitalize="none" autoCorrect={false} keyboardType="url" accessibilityLabel="Gateway address" />
+                    <TextInput style={s.field} value={draft.token} onChangeText={(v) => setDraft({ ...draft, token: v })} placeholder="Pairing token"
+                      placeholderTextColor={color.inkFaint} autoCapitalize="none" autoCorrect={false} secureTextEntry accessibilityLabel="Pairing token" />
+                    <Text style={[type.caption, { color: color.inkMuted }]}>Run "python -m ai_gateway" on the laptop: it prints both values. Phone and laptop must be on the same Wi-Fi. Only short summaries for each question are sent, never your whole diary.</Text>
+                  </>
+                )}
+                <Button label="Save & test" onPress={saveSettings} />
+              </View>
+            </Glass>
           )}
-        </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+
+          <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: space.lg, gap: space.sm }} onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}>
+            {messages.length === 0 && (
+              <Glass>
+                <View style={s.empty}>
+                  <Text style={[type.headline, { color: color.ink }]}>Ask about your meals</Text>
+                  <Text style={[type.footnote, { color: color.inkMuted, textAlign: 'center', marginTop: space.xs }]}>
+                    Answers and charts are computed from the meals saved on this phone. The AI only explains them, and every number is checked against your diary.
+                  </Text>
+                  <View style={[s.row, { justifyContent: 'center', marginTop: space.md }]}>
+                    {STARTERS.map((q) => <Chip key={q} label={q} onPress={() => send(q)} disabled={busy} />)}
+                  </View>
+                </View>
+              </Glass>
+            )}
+            {messages.map((m, i) => bubble(m, `${i}-${m.role}`))}
+            {busy && (
+              <Glass style={s.botWrap}>
+                <View style={s.inlineRow}>
+                  <ActivityIndicator size="small" color={color.emerald} />
+                  <Text style={[type.body, { color: color.ink }]}>{provider.id === 'laptop' ? 'Asking the laptop AI…' : 'Reading your diary…'}</Text>
+                </View>
+              </Glass>
+            )}
+            {!busy && last?.role === 'assistant' && last.followUps?.length > 0 && (
+              <View style={[s.row, { marginTop: space.xs }]}>{last.followUps.map((q) => <Chip key={q} label={q} onPress={() => send(q)} />)}</View>
+            )}
+          </ScrollView>
+
+          <Glass variant="bar" padded={false} style={s.inputBar}>
+            <View style={s.inputRow}>
+              <TextInput
+                style={s.input}
+                value={input}
+                onChangeText={setInput}
+                placeholder="Ask about your nutrition…"
+                placeholderTextColor={color.inkFaint}
+                editable={!busy}
+                onSubmitEditing={() => send(input)}
+                returnKeyType="send"
+                maxLength={500}
+                accessibilityLabel="Question"
+              />
+              {busy ? (
+                <Press style={[s.sendBtn, { backgroundColor: color.danger }]} pressedStyle={{ opacity: 0.75 }} onPress={() => abortRef.current?.abort()} accessibilityRole="button" accessibilityLabel="Stop">
+                  <Text style={s.sendText}>Stop</Text>
+                </Press>
+              ) : (
+                <Press style={[s.sendBtn, !input.trim() && { opacity: 0.4 }]} pressedStyle={{ opacity: 0.75 }} onPress={() => send(input)} disabled={!input.trim()} accessibilityRole="button" accessibilityState={{ disabled: !input.trim() }} accessibilityLabel="Send">
+                  <Text style={s.sendText}>Send</Text>
+                </Press>
+              )}
+            </View>
+          </Glass>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Backdrop>
   );
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#ffffff' },
-  header: { paddingHorizontal: 14, paddingTop: 14 },
-  banner: { backgroundColor: '#0c3875', borderRadius: 8, paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  bannerTitle: { color: '#ffffff', fontWeight: '900', fontSize: 16, letterSpacing: 0.5 },
-  closeBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center' },
-  closeText: { fontSize: 13, fontWeight: 'bold', color: '#475569' },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
+  header: { paddingHorizontal: space.lg, paddingTop: space.lg, gap: space.xs },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm },
   dot: { width: 9, height: 9, borderRadius: 5 },
-  statusText: { flex: 1, fontSize: 12, color: '#334155' },
-  link: { fontSize: 12, fontWeight: '700', color: '#1e3a8a' },
-  warn: { fontSize: 11, color: '#b45309', paddingBottom: 6 },
-  settings: { marginHorizontal: 14, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#f8fafc' },
-  field: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, marginTop: 8, fontSize: 14, backgroundColor: '#ffffff' },
-  hint: { fontSize: 11, color: '#64748b', marginTop: 8 },
-  saveBtn: { backgroundColor: '#1e3a8a', borderRadius: 10, paddingVertical: 10, alignItems: 'center', marginTop: 10 },
-  saveText: { color: '#ffffff', fontWeight: 'bold' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  chip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#ffffff' },
-  chipOn: { backgroundColor: '#10b981', borderColor: '#10b981' },
-  chipText: { fontSize: 13, color: '#334155', fontWeight: '600' },
-  chipTextOn: { color: '#ffffff' },
-  empty: { alignItems: 'center', paddingVertical: 30, paddingHorizontal: 10 },
-  emptyTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a' },
-  emptyText: { fontSize: 13, color: '#64748b', textAlign: 'center', marginTop: 6 },
-  bubble: { borderRadius: 14, padding: 11, marginVertical: 5, maxWidth: '92%' },
-  user: { alignSelf: 'flex-end', backgroundColor: '#10b981' },
-  userText: { color: '#ffffff', fontSize: 15 },
-  bot: { alignSelf: 'flex-start', backgroundColor: '#f1f5f9' },
-  botText: { color: '#0f172a', fontSize: 15, lineHeight: 21 },
-  notice: { color: '#b45309', fontSize: 12, marginBottom: 6, fontWeight: '600' },
-  chart: { backgroundColor: '#ffffff', borderRadius: 10, padding: 10, marginTop: 8, borderWidth: 1, borderColor: '#e2e8f0' },
-  noteLine: { fontSize: 11, color: '#475569', marginTop: 3 },
-  facts: { fontSize: 12, color: '#334155', marginTop: 4, backgroundColor: '#ffffff', borderRadius: 8, padding: 8 },
-  metaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, gap: 8 },
-  meta: { flex: 1, fontSize: 10, color: '#94a3b8', fontStyle: 'italic' },
-  retry: { fontSize: 13, fontWeight: '800', color: '#1e3a8a' },
-  inputRow: { flexDirection: 'row', padding: 10, gap: 8, borderTopWidth: 1, borderColor: '#e2e8f0' },
-  input: { flex: 1, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 9, fontSize: 15 },
-  sendBtn: { backgroundColor: '#10b981', borderRadius: 20, paddingHorizontal: 16, justifyContent: 'center' },
-  sendText: { color: '#ffffff', fontWeight: 'bold', fontSize: 15 },
+  linkBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  link: { ...type.caption, fontWeight: '700', color: color.emerald },
+  field: {
+    minHeight: MIN_TOUCH,
+    borderWidth: 1,
+    borderColor: color.track,
+    borderRadius: radius.md,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    ...type.body,
+    color: color.ink,
+    backgroundColor: 'rgba(255,255,255,0.85)',
+  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  empty: { alignItems: 'center', paddingVertical: space.md },
+  bubble: { borderRadius: radius.lg, padding: space.md, maxWidth: '92%' },
+  user: { alignSelf: 'flex-end', backgroundColor: color.emerald },
+  botWrap: { alignSelf: 'flex-start', maxWidth: '92%' },
+  inlineRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginBottom: space.xs },
+  factsBtn: { marginTop: space.xs },
+  chart: { backgroundColor: 'rgba(255,255,255,0.8)', borderRadius: radius.md, padding: space.sm, marginTop: space.sm, borderWidth: 1, borderColor: color.track },
+  facts: { ...type.caption, color: color.ink, marginTop: space.xs, backgroundColor: 'rgba(255,255,255,0.8)', borderRadius: radius.md, padding: space.sm },
+  metaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: space.sm, gap: space.sm },
+  inputBar: { marginHorizontal: space.lg, marginBottom: space.md },
+  inputRow: { flexDirection: 'row', padding: space.sm, gap: space.sm, alignItems: 'center' },
+  input: {
+    flex: 1,
+    minHeight: MIN_TOUCH,
+    borderWidth: 1,
+    borderColor: color.track,
+    borderRadius: radius.pill,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    ...type.body,
+    color: color.ink,
+    backgroundColor: 'rgba(255,255,255,0.85)',
+  },
+  sendBtn: { minHeight: MIN_TOUCH, backgroundColor: color.emerald, borderRadius: radius.pill, paddingHorizontal: space.lg, justifyContent: 'center', alignItems: 'center' },
+  sendText: { color: color.onEmerald, fontWeight: '700', fontSize: 15 },
 });

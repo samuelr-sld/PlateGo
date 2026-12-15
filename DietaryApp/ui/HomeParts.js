@@ -1,9 +1,9 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { scaleIndicator } from '../domain/homeView';
 import { MACRO_COLOR } from './Charts';
-import { Glass, ProgressBar, Ring, Tag, fmt } from './glass';
-import { color, space, tone, type } from './theme';
+import { Glass, Icon, Press, ProgressBar, Ring, Tag, fmt } from './glass';
+import { color, radius, space, tone, type } from './theme';
 
 const MACRO_LABEL = { protein: 'Protein', carbs: 'Carbs', fat: 'Fat' };
 const lead = (r) => (r.lowerBound ? '≥ ' : '');
@@ -19,8 +19,8 @@ export const TodayCard = ({ overview, onSetGoals }) => {
   const { calories: c, macros } = overview;
   const hasGoals = c.goal != null || macros.some((m) => m.goal != null);
   return (
-    <Glass variant="hero" accessible accessibilityLabel={spoken(overview)}>
-      <View style={s.heroRow}>
+    <Glass variant="hero">
+      <View style={s.heroRow} accessible accessibilityLabel={spoken(overview)}>
         <Ring fraction={c.fraction} over={c.over}>
           <Text style={[type.display, s.big]} numberOfLines={1} adjustsFontSizeToFit>{lead(c)}{fmt(c.total)}</Text>
           <Text style={[type.caption, { color: color.inkMuted }]}>{c.goal ? `of ${c.goal} kcal` : 'kcal'}</Text>
@@ -42,25 +42,39 @@ export const TodayCard = ({ overview, onSetGoals }) => {
       </View>
       {overview.mealCount === 0 && <Text style={[type.footnote, s.hint]}>Nothing logged today yet.</Text>}
       {!hasGoals && onSetGoals && (
-        <Pressable onPress={onSetGoals} accessibilityRole="button" style={s.goalsLink}>
+        <Press onPress={onSetGoals} accessibilityRole="button" style={s.goalsLink}>
           <Text style={[type.footnote, { color: color.emerald, fontWeight: '700' }]}>Set daily goals to see your progress</Text>
-        </Pressable>
+        </Press>
       )}
     </Glass>
   );
 };
 
 // Truthful link state of the automatic scale scan (see homeView.scaleIndicator).
-export const ScaleCard = ({ link }) => {
+export const ScaleCard = ({ link, onManagePlates }) => {
   const i = scaleIndicator(link);
   return (
-    <Glass accessible accessibilityLabel={`${i.title}. ${i.body}`} style={{ marginTop: space.md }}>
+    <Glass style={{ marginTop: space.md }}>
       <View style={s.scaleRow}>
-        <View style={[s.scaleDot, { backgroundColor: tone[i.tone].bg }]}><View style={[s.scaleCore, { backgroundColor: tone[i.tone].fg }]} /></View>
-        <View style={{ flex: 1 }}>
-          <Text style={[type.headline, { color: color.ink }]}>{i.title}</Text>
-          <Text style={[type.footnote, { color: color.inkMuted, marginTop: 2 }]}>{i.body}</Text>
+        <View accessible accessibilityLabel={`${i.title}. ${i.body}`} style={[s.scaleRow, { flex: 1 }]}>
+          <View style={[s.scaleDot, { backgroundColor: tone[i.tone].bg }]}><View style={[s.scaleCore, { backgroundColor: tone[i.tone].fg }]} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={[type.headline, { color: color.ink }]}>{i.title}</Text>
+            <Text style={[type.footnote, { color: color.inkMuted, marginTop: 2 }]}>{i.body}</Text>
+          </View>
         </View>
+        {onManagePlates && (
+          <Press
+            onPress={onManagePlates}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Manage saved plates"
+            style={s.platesBtn}
+          >
+            <Icon name="plate" color={color.emerald} size={20} />
+            <Text style={[type.caption, { color: color.emerald, fontWeight: '700' }]}>Plates</Text>
+          </Press>
+        )}
       </View>
     </Glass>
   );
@@ -77,7 +91,7 @@ export const MealCard = ({ meal, onPress }) => {
     meal.tag?.label, meal.sync === 'conflict' ? 'sync conflict' : meal.sync === 'pending' ? 'not synced yet' : null,
   ].filter(Boolean).join(', ');
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Opens meal details" style={({ pressed }) => [{ marginBottom: space.md, opacity: pressed ? 0.85 : 1 }]}>
+    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Opens meal details" style={{ marginBottom: space.md }} pressedStyle={{ opacity: 0.85 }}>
       <Glass>
         <View style={s.mealTop}>
           <View style={{ flex: 1 }}>
@@ -105,7 +119,7 @@ export const MealCard = ({ meal, onPress }) => {
           ))}
         </View>
       </Glass>
-    </Pressable>
+    </Press>
   );
 };
 
@@ -122,6 +136,7 @@ const s = StyleSheet.create({
   scaleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   scaleDot: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   scaleCore: { width: 12, height: 12, borderRadius: 6 },
+  platesBtn: { minWidth: 56, minHeight: 48, paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.md, backgroundColor: tone.ok.bg, alignItems: 'center', justifyContent: 'center', gap: 2 },
   mealTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   kcalBox: { alignItems: 'flex-end', minWidth: 64 },

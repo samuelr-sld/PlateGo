@@ -1,6 +1,7 @@
 // Manual meal form <-> repository input. Pure (no React), so validation is unit-tested.
 // Nutrients are entered per 100 g, exactly as stored; a blank field means unknown (null), never 0.
 import { NUTRIENTS, mealTotals } from './meal.js';
+import { MICRO_FIELDS, extractMicros, knownMicroOrNull } from './micronutrients.js';
 
 export const FORM_CATEGORIES = ['breakfast', 'lunch', 'dinner', 'snack'];
 const MAX = { calories: 900, protein: 100, carbs: 100, fat: 100 }; // per 100 g, physical upper bounds
@@ -40,10 +41,14 @@ export const toDraft = (meal, nowMs = Date.now()) => {
     date: `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`,
     time: fmtTime(at),
     items: meal
-      ? meal.items.map((it) => ({
-        id: it.id, name: it.name, grams: numStr(it.grams),
-        ...Object.fromEntries(NUTRIENTS.map((n) => [n, numStr(it.per100g?.[n])])),
-      }))
+      ? meal.items.map((it) => {
+        const micros = extractMicros(it.per100g);
+        return {
+          id: it.id, name: it.name, grams: numStr(it.grams),
+          ...Object.fromEntries(NUTRIENTS.map((n) => [n, numStr(it.per100g?.[n])])),
+          ...(micros ? { micros } : {}),
+        };
+      })
       : [emptyItem()],
   };
 };
@@ -93,7 +98,14 @@ export const parseDraft = (draft, original = null, nowMs = Date.now()) => {
     }
     if (errors.length > before) itemsOk = false;
     const orig = f.id ? byId.get(f.id) : null;
-    return { ...(orig ?? {}), ...(f.id ? { id: f.id } : {}), name, grams, per100g: { ...(orig?.per100g ?? {}), ...per100g } };
+    const basePer100g = { ...(orig?.per100g ?? {}) };
+    if ('micros' in f) {
+      for (const k of MICRO_FIELDS) delete basePer100g[k];
+      if (f.micros && typeof f.micros === 'object') {
+        for (const k of MICRO_FIELDS) basePer100g[k] = knownMicroOrNull(f.micros[k], k);
+      }
+    }
+    return { ...(orig ?? {}), ...(f.id ? { id: f.id } : {}), name, grams, per100g: { ...basePer100g, ...per100g } };
   });
 
   const tzOffsetMin = loggedAt === null ? null : -new Date(loggedAt).getTimezoneOffset();

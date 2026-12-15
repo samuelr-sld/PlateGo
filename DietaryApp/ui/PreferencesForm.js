@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, SafeAreaView, KeyboardAvoidingView, Platform } from 'react-native';
+import { StyleSheet, Text, View, TextInput, ScrollView, SafeAreaView, KeyboardAvoidingView, Platform } from 'react-native';
 import { NUTRIENTS } from '../domain/meal';
 import { DIETS } from '../domain/preferences';
 import { RevisionConflictError } from '../data/mealRepository';
+import { Backdrop, Button, Chip, Glass, SheetHeader } from './glass';
+import { color, MIN_TOUCH, radius, space, type } from './theme';
 
 const GOAL_FIELDS = { calories: 'Calories (kcal)', protein: 'Protein (g)', carbs: 'Carbs (g)', fat: 'Fat (g)' };
 const label = (x) => x.replace('_', '-').replace(/^./, (c) => c.toUpperCase());
@@ -36,76 +38,110 @@ export default function PreferencesForm({ repo, prefs, onClose }) {
     }
   };
 
-  const chip = (on, text, onPress) => (
-    <TouchableOpacity key={text} style={[s.chip, on && s.chipOn]} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }}>
-      <Text style={[s.chipText, on && s.chipTextOn]}>{text}</Text>
-    </TouchableOpacity>
-  );
-
   return (
-    <SafeAreaView style={s.container}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={{ padding: 18 }} keyboardShouldPersistTaps="handled">
-          <View style={s.header}>
-            <Text style={s.title}>Goals & preferences</Text>
-            <TouchableOpacity onPress={onClose} style={s.closeBtn} accessibilityLabel="Cancel">
-              <Text style={s.closeText}>✕</Text>
-            </TouchableOpacity>
-          </View>
-          <Text style={s.hint}>Saved on this device only (not synced yet). Goals are your own daily targets, not medical advice.</Text>
+    <Backdrop>
+      <SafeAreaView style={{ flex: 1 }}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }} keyboardShouldPersistTaps="handled">
+            <SheetHeader title="Goals & preferences" closeLabel="Cancel" onClose={onClose} />
+            <Text style={[type.footnote, { color: color.inkMuted }]}>
+              Saved on this device only (not synced yet). Goals are your own daily targets, not medical advice.
+            </Text>
 
-          <Text style={s.label}>Daily goals <Text style={s.small}>(leave blank for no goal)</Text></Text>
-          {NUTRIENTS.map((n) => (
-            <View key={n} style={s.goalRow}>
-              <Text style={s.goalName}>{GOAL_FIELDS[n]}</Text>
-              <TextInput style={s.input} value={goals[n]} onChangeText={(v) => setGoals((g) => ({ ...g, [n]: v }))} keyboardType="decimal-pad" placeholder="none" accessibilityLabel={`${GOAL_FIELDS[n]} daily goal`} />
-            </View>
-          ))}
+            <Glass>
+              <View style={{ gap: space.sm }}>
+                <Text style={[type.headline, { color: color.ink }]}>
+                  Daily goals <Text style={[type.footnote, { color: color.inkMuted }]}>(leave blank for no goal)</Text>
+                </Text>
+                {NUTRIENTS.map((n) => (
+                  <View key={n} style={s.goalRow}>
+                    <Text style={[type.footnote, { flex: 1, color: color.ink }]}>{GOAL_FIELDS[n]}</Text>
+                    <TextInput
+                      style={s.input}
+                      value={goals[n]}
+                      onChangeText={(v) => setGoals((g) => ({ ...g, [n]: v }))}
+                      keyboardType="decimal-pad"
+                      placeholder="none"
+                      placeholderTextColor={color.inkFaint}
+                      accessibilityLabel={`${GOAL_FIELDS[n]} daily goal`}
+                    />
+                  </View>
+                ))}
+              </View>
+            </Glass>
 
-          <Text style={[s.label, { marginTop: 14 }]}>Dietary preferences</Text>
-          <View style={s.row}>
-            {DIETS.map((d) => chip(diets.includes(d), label(d), () => setDiets((x) => (x.includes(d) ? x.filter((y) => y !== d) : [...x, d]))))}
-          </View>
-          <Text style={s.small}>Stored as you state them. Meals are not checked against a diet, because ingredients are not recorded.</Text>
+            <Glass>
+              <View style={{ gap: space.sm }}>
+                <Text style={[type.headline, { color: color.ink }]}>Dietary preferences</Text>
+                <View style={s.row}>
+                  {DIETS.map((d) => (
+                    <Chip
+                      key={d}
+                      selected={diets.includes(d)}
+                      label={label(d)}
+                      onPress={() => setDiets((x) => (x.includes(d) ? x.filter((y) => y !== d) : [...x, d]))}
+                    />
+                  ))}
+                </View>
+                <Text style={[type.caption, { color: color.inkMuted }]}>
+                  Stored as you state them. Meals are not checked against a diet, because ingredients are not recorded.
+                </Text>
+              </View>
+            </Glass>
 
-          <Text style={[s.label, { marginTop: 14 }]}>Foods to flag <Text style={s.small}>(comma-separated)</Text></Text>
-          <TextInput style={[s.input, { flex: 0 }]} value={exclusions} onChangeText={setExclusions} placeholder="e.g. peanut, shrimp" autoCapitalize="none" accessibilityLabel="Foods to flag, comma separated" />
-          <Text style={s.small}>Insights point out meals whose food names contain these words.</Text>
+            <Glass>
+              <View style={{ gap: space.sm }}>
+                <Text style={[type.headline, { color: color.ink }]}>
+                  Foods to flag <Text style={[type.footnote, { color: color.inkMuted }]}>(comma-separated)</Text>
+                </Text>
+                <TextInput
+                  style={[s.input, { flex: 0 }]}
+                  value={exclusions}
+                  onChangeText={setExclusions}
+                  placeholder="e.g. peanut, shrimp"
+                  placeholderTextColor={color.inkFaint}
+                  autoCapitalize="none"
+                  accessibilityLabel="Foods to flag, comma separated"
+                />
+                <Text style={[type.caption, { color: color.inkMuted }]}>
+                  Insights point out meals whose food names contain these words.
+                </Text>
+              </View>
+            </Glass>
 
-          <Text style={[s.label, { marginTop: 14 }]}>Daily averages divide by</Text>
-          <View style={s.row}>
-            {chip(averageBasis === 'logged_days', 'Days with meals logged', () => setAverageBasis('logged_days'))}
-            {chip(averageBasis === 'calendar_days', 'Every calendar day', () => setAverageBasis('calendar_days'))}
-          </View>
+            <Glass>
+              <View style={{ gap: space.sm }}>
+                <Text style={[type.headline, { color: color.ink }]}>Daily averages divide by</Text>
+                <View style={s.row}>
+                  <Chip selected={averageBasis === 'logged_days'} label="Days with meals logged" onPress={() => setAverageBasis('logged_days')} />
+                  <Chip selected={averageBasis === 'calendar_days'} label="Every calendar day" onPress={() => setAverageBasis('calendar_days')} />
+                </View>
+              </View>
+            </Glass>
 
-          {error && <Text style={s.error}>{error}</Text>}
-          <TouchableOpacity style={[s.saveBtn, saving && { opacity: 0.6 }]} onPress={save} disabled={saving}>
-            <Text style={s.saveText}>Save</Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+            {error && <Text style={[type.footnote, { color: color.danger }]} accessibilityRole="alert">{error}</Text>}
+            <Button label="Save" onPress={save} disabled={saving} style={{ marginBottom: space.lg }} />
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Backdrop>
   );
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#ffffff' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  title: { fontSize: 20, fontWeight: '800', color: '#111827' },
-  closeBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center' },
-  closeText: { fontSize: 13, fontWeight: 'bold', color: '#475569' },
-  hint: { fontSize: 12, color: '#6b7280', fontStyle: 'italic', marginBottom: 12 },
-  label: { fontSize: 14, fontWeight: '700', color: '#374151', marginBottom: 6 },
-  small: { fontSize: 12, fontWeight: '400', color: '#6b7280', marginTop: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  goalRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  goalName: { flex: 1, fontSize: 14, color: '#334155' },
-  input: { flex: 1, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 8, fontSize: 14, marginBottom: 6, color: '#111827' },
-  chip: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: '#cbd5e1' },
-  chipOn: { backgroundColor: '#10b981', borderColor: '#10b981' },
-  chipText: { fontSize: 13, color: '#334155', fontWeight: '600' },
-  chipTextOn: { color: '#ffffff' },
-  error: { color: '#b91c1c', fontSize: 13, marginTop: 10 },
-  saveBtn: { backgroundColor: '#111827', paddingVertical: 14, borderRadius: 12, alignItems: 'center', marginTop: 16, marginBottom: 30 },
-  saveText: { color: '#ffffff', fontSize: 15, fontWeight: 'bold' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  goalRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  input: {
+    flex: 1,
+    minHeight: MIN_TOUCH,
+    borderWidth: 1,
+    borderColor: color.track,
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(255,255,255,0.85)',
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    ...type.body,
+    color: color.ink,
+    fontVariant: ['tabular-nums'],
+  },
 });

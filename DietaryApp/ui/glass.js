@@ -1,9 +1,9 @@
-import React, { useSyncExternalStore } from 'react';
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useRef, useState, useSyncExternalStore } from 'react';
+import { AccessibilityInfo, Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { color, glass, MIN_TOUCH, radius, space, tone, type } from './theme';
+import { color, glass, MIN_TOUCH, motion, radius, space, tone, type } from './theme';
 
 // Shared glass kit. Blur is real only on iOS (expo-blur on Android needs a BlurTargetView) and is dropped for the
 // opaque `solid` fill when the user turns on Reduce Transparency, so text never depends on the blur to be readable.
@@ -15,6 +15,14 @@ if (Platform.OS === 'ios') {
   AccessibilityInfo.addEventListener('reduceTransparencyChanged', setSolid);
 }
 const useSolid = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => solid);
+
+let reduceMotion = false;
+const motionSubs = new Set();
+const setReduceMotion = (v) => { reduceMotion = !!v; motionSubs.forEach((f) => f()); };
+AccessibilityInfo.isReduceMotionEnabled?.().then(setReduceMotion).catch(() => {});
+AccessibilityInfo.addEventListener?.('reduceMotionChanged', setReduceMotion);
+export const useReduceMotion = () =>
+  useSyncExternalStore((f) => { motionSubs.add(f); return () => motionSubs.delete(f); }, () => reduceMotion);
 
 export const fmt = (v) => (v == null ? '—' : v);
 export const cap = (c) => c[0].toUpperCase() + c.slice(1);
@@ -54,35 +62,67 @@ const BTN = {
   danger: { bg: 'transparent', pressed: tone.danger.bg, fg: color.danger, border: 'transparent' },
 };
 
-export const Button = ({ label, onPress, variant = 'primary', icon, disabled, style, accessibilityHint }) => {
-  const v = BTN[variant];
+export const DOCK_HEIGHT = 80;
+
+// NativeWind v4 (react-native-css-interop 0.2.x) drops function-valued `style={({ pressed }) => ...}` on Pressable.
+// Keep Pressable `style` as a plain array/object and drive pressed styling from onPressIn/onPressOut instead.
+export const Press = ({ style, pressedStyle = { opacity: 0.7 }, onPressIn, onPressOut, disabled, ...rest }) => {
+  const [pressed, setPressed] = useState(false);
   return (
     <Pressable
-      onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: !!disabled }}
-      style={({ pressed }) => [s.btn, { backgroundColor: pressed ? v.pressed : v.bg, borderColor: v.border, opacity: disabled ? 0.5 : 1 }, style]}
-    >
-      {icon && <Icon name={icon} color={v.fg} />}
-      <Text style={[type.headline, { color: v.fg }]} numberOfLines={1}>{label}</Text>
-    </Pressable>
+      {...rest}
+      disabled={disabled}
+      onPressIn={(e) => { if (!disabled) setPressed(true); onPressIn?.(e); }}
+      onPressOut={(e) => { setPressed(false); onPressOut?.(e); }}
+      style={[style, !disabled && pressed && pressedStyle]}
+    />
+  );
+};
+
+export const Button = ({ label, onPress, variant = 'primary', icon, disabled, style, accessibilityHint }) => {
+  const v = BTN[variant];
+  const noMotion = useReduceMotion();
+  const [pressed, setPressed] = useState(false);
+  const scale = useRef(new Animated.Value(1)).current;
+  const tween = (toValue, duration) => {
+    if (noMotion) return;
+    Animated.timing(scale, { toValue, duration, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+  };
+  return (
+    <Animated.View style={[style, { transform: [{ scale }] }]}>
+      <Pressable
+        onPress={onPress}
+        onPressIn={() => { if (!disabled) { setPressed(true); tween(motion.pressScale, motion.exit); } }}
+        onPressOut={() => { setPressed(false); tween(1, motion.enter); }}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityHint={accessibilityHint}
+        accessibilityState={{ disabled: !!disabled }}
+        style={[s.btn, { backgroundColor: pressed ? v.pressed : v.bg, borderColor: v.border, opacity: disabled ? 0.5 : 1 }]}
+      >
+        {icon && <Icon name={icon} color={v.fg} />}
+        <Text style={[type.headline, { color: v.fg }]} numberOfLines={1}>{label}</Text>
+      </Pressable>
+    </Animated.View>
   );
 };
 
 // Floating bottom dock: secondary actions flank one prominent primary action. Sits above the home indicator.
-export const Dock = ({ bottom, children }) => (
-  <View pointerEvents="box-none" style={[s.dock, { bottom: Math.max(bottom, space.md) }]}>
+export const Dock = ({ bottom, onLayout, children }) => (
+  <View pointerEvents="box-none" onLayout={onLayout} style={[s.dock, { bottom: Math.max(bottom, space.md) }]}>
     <Glass variant="bar" padded={false} style={glass.lift}><View style={s.dockRow}>{children}</View></Glass>
   </View>
 );
 
 export const DockButton = ({ label, icon, onPress, primary }) => (
-  <Pressable
+  <Press
     onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
-    style={({ pressed }) => [s.dockBtn, primary && s.dockPrimary, pressed && { opacity: 0.7 }]}
+    style={[s.dockBtn, primary && s.dockPrimary]}
   >
     <Icon name={icon} color={primary ? color.onEmerald : color.emerald} size={primary ? 22 : 24} />
     <Text style={[type.caption, { color: primary ? color.onEmerald : color.emerald, fontWeight: '600' }]} numberOfLines={1}>{label}</Text>
-  </Pressable>
+  </Press>
 );
 
 const ICON = {
@@ -90,9 +130,21 @@ const ICON = {
   chat: 'M4 5h16v11H10l-4 4v-4H4z',
   chart: 'M5 20V11M12 20V4M19 20v-6',
   close: 'M6 6l12 12M18 6L6 18',
+  plate: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3',
+  check: 'M5 13l4 4L19 7',
+  refresh: 'M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15M4 20v-5h5',
+  chevronLeft: 'M15 18l-6-6 6-6',
+  chevronRight: 'M9 18l6-6-6-6',
+  chevronDown: 'M6 9l6 6 6-6',
+  alert: 'M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  arrowUp: 'M12 19V5M5 12l7-7 7 7',
+  arrowDown: 'M12 5v14M19 12l-7 7-7-7',
+  sliders: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+  edit: 'M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z',
 };
 export const Icon = ({ name, color: c = color.ink, size = 22 }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+  <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
     <Path d={ICON[name]} stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" fill="none" />
   </Svg>
 );
@@ -151,13 +203,31 @@ export const ProgressBar = ({ fraction, tint, over }) => (
   </View>
 );
 
-export const SheetHeader = ({ title, onClose }) => (
+export const SheetHeader = ({ title, onClose, closeLabel = 'Close' }) => (
   <View style={s.sheetHeader}>
     <Text style={[type.title, s.flex, { color: color.ink }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
-    <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={s.closeBtn}>
+    <Press onPress={onClose} accessibilityRole="button" accessibilityLabel={closeLabel} style={s.closeBtn}>
       <Icon name="close" color={color.inkMuted} size={18} />
-    </Pressable>
+    </Press>
   </View>
+);
+
+export const Chip = ({ label, selected, onPress, disabled, style }) => (
+  <Press
+    onPress={onPress}
+    disabled={disabled}
+    accessibilityRole="button"
+    accessibilityState={{ selected: !!selected, disabled: !!disabled }}
+    pressedStyle={{ opacity: 0.75 }}
+    style={[
+      s.chip,
+      selected ? s.chipOn : s.chipOff,
+      disabled && { opacity: 0.45 },
+      style,
+    ]}
+  >
+    <Text style={[type.footnote, { color: selected ? color.onEmerald : color.ink, fontWeight: '600' }]}>{label}</Text>
+  </Press>
 );
 
 export const EmptyState = ({ title, body, action, secondary }) => (
@@ -201,8 +271,11 @@ const s = StyleSheet.create({
   banner: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderLeftWidth: 4 },
   barTrack: { height: 8, borderRadius: 4, backgroundColor: color.track, overflow: 'hidden' },
   barFill: { height: 8, borderRadius: 4 },
-  sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingBottom: space.md },
   closeBtn: { width: MIN_TOUCH, height: MIN_TOUCH, borderRadius: MIN_TOUCH / 2, backgroundColor: color.track, alignItems: 'center', justifyContent: 'center' },
+  chip: { minHeight: MIN_TOUCH, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
+  chipOn: { backgroundColor: color.emerald, borderColor: color.emerald },
+  chipOff: { backgroundColor: 'rgba(255,255,255,0.78)', borderColor: color.track },
   emptyWrap: { marginTop: space.lg },
   skelRow: { flexDirection: 'row', alignItems: 'center', gap: space.xl },
   skelRing: { width: 120, height: 120, borderRadius: 60, borderWidth: 14, borderColor: color.track },
