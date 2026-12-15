@@ -1,130 +1,194 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { scaleIndicator } from '../domain/homeView';
-import { MACRO_COLOR } from './Charts';
-import { Glass, ProgressBar, Ring, Tag, fmt } from './glass';
-import { color, space, tone, type } from './theme';
+import { Card, Icon, Press, ProgressBar, Ring, SpringPress, Tag, fmt } from './components';
+import { MIN_TOUCH, useTheme } from './theme';
 
 const MACRO_LABEL = { protein: 'Protein', carbs: 'Carbs', fat: 'Fat' };
 const lead = (r) => (r.lowerBound ? '≥ ' : '');
 
-// Spoken summary so VoiceOver reads the card once instead of ring, number and bars separately.
 const spoken = ({ calories: c, macros }) => [
-  c.total == null ? 'Today: no calories logged yet' : `Today: ${c.lowerBound ? 'at least ' : ''}${c.total} kilocalories${c.goal ? ` of ${c.goal}` : ''}`,
+  c.total == null
+    ? 'Today: no calories logged yet'
+    : `Today: ${c.lowerBound ? 'at least ' : ''}${c.total} kilocalories${c.goal ? ` of ${c.goal}` : ''}`,
   ...macros.map((m) => `${MACRO_LABEL[m.key]} ${m.total == null ? 'unknown' : `${m.total} grams`}${m.goal ? ` of ${m.goal}` : ''}`),
 ].join('. ');
 
-// `overview` = domain/homeView.todayOverview(); `onSetGoals` is shown only while no goal exists.
 export const TodayCard = ({ overview, onSetGoals }) => {
+  const { colors, nutrition, space, type } = useTheme();
   const { calories: c, macros } = overview;
   const hasGoals = c.goal != null || macros.some((m) => m.goal != null);
   return (
-    <Glass variant="hero" accessible accessibilityLabel={spoken(overview)}>
-      <View style={s.heroRow}>
-        <Ring fraction={c.fraction} over={c.over}>
-          <Text style={[type.display, s.big]} numberOfLines={1} adjustsFontSizeToFit>{lead(c)}{fmt(c.total)}</Text>
-          <Text style={[type.caption, { color: color.inkMuted }]}>{c.goal ? `of ${c.goal} kcal` : 'kcal'}</Text>
+    <Card variant="hero">
+      <View style={[s.heroRow, { gap: space.lg }]} accessible accessibilityLabel={spoken(overview)}>
+        <Ring fraction={c.fraction} over={c.over} size={132} stroke={11}>
+          <Text style={[type.display, s.big, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
+            {lead(c)}{fmt(c.total)}
+          </Text>
+          <Text style={[type.caption, { color: colors.textSecondary }]}>
+            {c.goal ? `of ${c.goal} kcal` : 'kcal'}
+          </Text>
         </Ring>
-        <View style={s.macros}>
+        <View style={[s.macros, { gap: space.md }]}>
           {macros.map((m) => (
             <View key={m.key} style={s.macro}>
               <View style={s.macroTop}>
                 <View style={s.macroName}>
-                  <View style={[s.swatch, { backgroundColor: MACRO_COLOR[m.key] }]} />
-                  <Text style={[type.footnote, { color: color.inkMuted }]}>{MACRO_LABEL[m.key]}</Text>
+                  <View style={[s.swatch, { backgroundColor: nutrition[m.key] }]} />
+                  <Text style={[type.footnote, { color: colors.textSecondary }]}>{MACRO_LABEL[m.key]}</Text>
                 </View>
-                <Text style={[type.number, { color: color.ink }]}>{lead(m)}{fmt(m.total)}{m.total != null && ' g'}</Text>
+                <Text style={[type.number, { color: colors.text }]}>
+                  {lead(m)}{fmt(m.total)}{m.total != null && ' g'}
+                </Text>
               </View>
-              {m.goal != null && <ProgressBar fraction={m.fraction} tint={MACRO_COLOR[m.key]} over={m.over} />}
+              {m.goal != null && <ProgressBar fraction={m.fraction} tint={nutrition[m.key]} over={m.over} />}
             </View>
           ))}
         </View>
       </View>
-      {overview.mealCount === 0 && <Text style={[type.footnote, s.hint]}>Nothing logged today yet.</Text>}
-      {!hasGoals && onSetGoals && (
-        <Pressable onPress={onSetGoals} accessibilityRole="button" style={s.goalsLink}>
-          <Text style={[type.footnote, { color: color.emerald, fontWeight: '700' }]}>Set daily goals to see your progress</Text>
-        </Pressable>
+      {overview.mealCount === 0 && (
+        <Text style={[type.footnote, s.hint, { color: colors.textSecondary, marginTop: space.md }]}>
+          Nothing logged today yet.
+        </Text>
       )}
-    </Glass>
+      {!hasGoals && onSetGoals && (
+        <Press onPress={onSetGoals} accessibilityRole="button" style={[s.goalsLink, { marginTop: space.xs }]}>
+          <Text style={[type.footnote, { color: colors.accentText, fontWeight: '700' }]}>
+            Set daily goals to see your progress
+          </Text>
+        </Press>
+      )}
+    </Card>
   );
 };
 
 // Truthful link state of the automatic scale scan (see homeView.scaleIndicator).
-export const ScaleCard = ({ link }) => {
+export const ScaleCard = ({ link, onManagePlates, style }) => {
+  const { colors, radius, space, type } = useTheme();
   const i = scaleIndicator(link);
+  const badgeTone = colors.tone[i.tone] || colors.tone.neutral;
   return (
-    <Glass accessible accessibilityLabel={`${i.title}. ${i.body}`} style={{ marginTop: space.md }}>
-      <View style={s.scaleRow}>
-        <View style={[s.scaleDot, { backgroundColor: tone[i.tone].bg }]}><View style={[s.scaleCore, { backgroundColor: tone[i.tone].fg }]} /></View>
-        <View style={{ flex: 1 }}>
-          <Text style={[type.headline, { color: color.ink }]}>{i.title}</Text>
-          <Text style={[type.footnote, { color: color.inkMuted, marginTop: 2 }]}>{i.body}</Text>
+    <Card variant="translucent" style={style}>
+      <View style={[s.scaleRow, { gap: space.md }]}>
+        <View accessible accessibilityLabel={`${i.title}. ${i.body}`} style={[s.scaleRow, { flex: 1, gap: space.md }]}>
+          <View style={[s.scaleDot, { backgroundColor: badgeTone.bg }]}>
+            <View style={[s.scaleCore, { backgroundColor: badgeTone.fg }]} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[type.headline, { color: colors.text }]}>{i.title}</Text>
+            <Text style={[type.footnote, { color: colors.textSecondary, marginTop: 2 }]}>{i.body}</Text>
+          </View>
         </View>
+        {onManagePlates && (
+          <Press
+            onPress={onManagePlates}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Manage saved plates"
+            style={[
+              s.platesBtn,
+              {
+                paddingHorizontal: space.md,
+                paddingVertical: space.xs,
+                borderRadius: radius.md,
+                backgroundColor: colors.accentSurface,
+              },
+            ]}
+          >
+            <Icon name="scale" color={colors.accentText} size={18} />
+            <Text style={[type.caption, { color: colors.accentText, fontWeight: '700' }]}>Plates</Text>
+          </Press>
+        )}
       </View>
-    </Glass>
+    </Card>
   );
 };
 
-// `meal` is the display shape built in App.toListItem plus { tag, sync, time }. Estimates show "~" and a tag; unknown shows a dash.
-export const MealCard = ({ meal, onPress }) => {
+// Compact meal row matching docs/design/reference_ui.png: food summary, colored macro mini-text, tabular kcal.
+export const MealRow = ({ meal, onPress, style }) => {
+  const { colors, nutrition, space, type } = useTheme();
   const estimate = meal.tag?.label === 'Estimated';
-  const macros = [['protein', meal.totalProtein], ['carbs', meal.totalCarbs], ['fat', meal.totalFat]];
   const kcal = `${estimate && meal.totalCalories != null ? '~' : ''}${fmt(meal.totalCalories)}`;
-  const label = [
-    meal.title, meal.time, `${kcal} kilocalories`,
-    ...macros.map(([k, v]) => `${MACRO_LABEL[k]} ${v == null ? 'unknown' : `${v} grams`}`),
-    meal.tag?.label, meal.sync === 'conflict' ? 'sync conflict' : meal.sync === 'pending' ? 'not synced yet' : null,
+  const syncText = meal.sync === 'conflict' ? ' · Needs your choice' : meal.sync === 'pending' ? ' · Not synced' : '';
+  const a11y = [
+    meal.foods || meal.title,
+    meal.time,
+    `${kcal} kilocalories`,
+    `Protein ${fmt(meal.totalProtein)} grams`,
+    `Carbs ${fmt(meal.totalCarbs)} grams`,
+    `Fat ${fmt(meal.totalFat)} grams`,
+    meal.totalFiber != null ? `Fiber ${meal.totalFiber} grams` : null,
+    meal.tag?.label,
   ].filter(Boolean).join(', ');
+
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Opens meal details" style={({ pressed }) => [{ marginBottom: space.md, opacity: pressed ? 0.85 : 1 }]}>
-      <Glass>
-        <View style={s.mealTop}>
+    <SpringPress
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={a11y}
+      accessibilityHint="Opens meal details"
+      style={[{ marginBottom: space.sm }, style]}
+    >
+      <Card padded={false} style={{ paddingHorizontal: space.md, paddingVertical: space.md }}>
+        <View style={[s.rowWrap, { gap: space.md }]}>
           <View style={{ flex: 1 }}>
-            <View style={s.titleRow}>
-              <Text style={[type.headline, { color: color.ink, flexShrink: 1 }]} numberOfLines={1}>{meal.title}</Text>
+            <View style={[s.titleRow, { gap: space.xs }]}>
+              <Text style={[type.headline, { color: colors.text, flexShrink: 1 }]} numberOfLines={1}>
+                {meal.foods || meal.title}
+              </Text>
               {meal.tag && <Tag label={meal.tag.label} tone={meal.tag.tone} />}
             </View>
-            {!!meal.foods && <Text style={[type.footnote, { color: color.inkMuted, marginTop: 2 }]} numberOfLines={1}>{meal.foods}</Text>}
-            <Text style={[type.caption, { color: color.inkFaint, marginTop: 2 }]}>
-              {meal.time}
-              {meal.sync === 'conflict' ? '  ·  Needs your choice' : meal.sync === 'pending' ? '  ·  Not synced yet' : ''}
+            <Text style={[type.caption, { color: colors.textSecondary, marginTop: 2 }]} numberOfLines={1}>
+              {meal.title} · {meal.time}{syncText}
             </Text>
+            <View style={[s.miniMacros, { gap: space.sm, marginTop: 6 }]}>
+              <Text style={[type.caption, s.miniMacro, { color: nutrition.protein }]}>
+                {fmt(meal.totalProtein)}P
+              </Text>
+              <Text style={[type.caption, s.miniMacro, { color: nutrition.carbs }]}>
+                {fmt(meal.totalCarbs)}C
+              </Text>
+              <Text style={[type.caption, s.miniMacro, { color: nutrition.fat }]}>
+                {fmt(meal.totalFat)}F
+              </Text>
+              {meal.totalFiber != null && (
+                <Text style={[type.caption, s.miniMacro, { color: nutrition.fiber }]}>
+                  {meal.totalFiber}g fibre
+                </Text>
+              )}
+            </View>
           </View>
           <View style={s.kcalBox}>
-            <Text style={[type.number, { color: color.ink, fontSize: 22, lineHeight: 26 }]} numberOfLines={1} adjustsFontSizeToFit>{kcal}</Text>
-            <Text style={[type.caption, { color: color.inkMuted }]}>kcal</Text>
+            <Text style={[type.number, { color: colors.text, fontSize: 19, lineHeight: 24 }]} numberOfLines={1} adjustsFontSizeToFit>
+              {kcal}
+            </Text>
+            <Text style={[type.caption, { color: colors.textMuted }]}>kcal</Text>
           </View>
         </View>
-        <View style={s.mealMacros}>
-          {macros.map(([k, v]) => (
-            <View key={k} style={s.mealMacro}>
-              <View style={[s.swatch, { backgroundColor: MACRO_COLOR[k] }]} />
-              <Text style={[type.footnote, { color: color.inkMuted }]} numberOfLines={1}>{MACRO_LABEL[k]} <Text style={{ color: color.ink, fontWeight: '700' }}>{fmt(v)}{v != null && ' g'}</Text></Text>
-            </View>
-          ))}
-        </View>
-      </Glass>
-    </Pressable>
+      </Card>
+    </SpringPress>
   );
 };
 
+export const MealCard = MealRow;
+
 const s = StyleSheet.create({
-  heroRow: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
-  big: { fontSize: 32, lineHeight: 36, color: color.ink, maxWidth: 100, textAlign: 'center' },
-  macros: { flex: 1, gap: space.md },
+  heroRow: { flexDirection: 'row', alignItems: 'center' },
+  big: { fontSize: 28, lineHeight: 32, maxWidth: 96, textAlign: 'center' },
+  macros: { flex: 1 },
   macro: { gap: 6 },
   macroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   macroName: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   swatch: { width: 8, height: 8, borderRadius: 4 },
-  hint: { color: color.inkMuted, marginTop: space.md, textAlign: 'center' },
-  goalsLink: { minHeight: 44, justifyContent: 'center', alignItems: 'center', marginTop: space.xs },
-  scaleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  hint: { textAlign: 'center' },
+  goalsLink: { minHeight: MIN_TOUCH, justifyContent: 'center', alignItems: 'center' },
+  scaleRow: { flexDirection: 'row', alignItems: 'center' },
   scaleDot: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   scaleCore: { width: 12, height: 12, borderRadius: 6 },
-  mealTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  kcalBox: { alignItems: 'flex-end', minWidth: 64 },
-  mealMacros: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.md, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: 'rgba(6,95,70,0.12)' },
-  mealMacro: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  platesBtn: { minWidth: 56, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  rowWrap: { flexDirection: 'row', alignItems: 'center' },
+  titleRow: { flexDirection: 'row', alignItems: 'center' },
+  miniMacros: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  miniMacro: { fontWeight: '700', fontVariant: ['tabular-nums'] },
+  kcalBox: { alignItems: 'flex-end', minWidth: 52 },
 });

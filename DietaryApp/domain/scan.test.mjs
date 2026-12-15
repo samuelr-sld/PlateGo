@@ -6,7 +6,7 @@ import { createMealRepository, DuplicateScanError } from '../data/mealRepository
 import { createScanClient, scanBaseUrl, startScanPolling } from '../data/scanClient.js';
 import { createNutritionTools } from './nutritionTools.js';
 import { parseDraft, toDraft } from './mealForm.js';
-import { scanToDraft, scanSnapshot, applyCandidate } from './scan.js';
+import { scanToDraft, scanSnapshot, applyCandidate, applyPlateChoice } from './scan.js';
 import { localDayKey } from './meal.js';
 
 const cand = (label, per_100g) => ({ label, taxonomy: 'foodseg103', source: 'yolo', confidence: 0.8, per_100g, usda: per_100g && { fdc_id: 1 } });
@@ -105,4 +105,16 @@ test('an unreachable laptop never throws out of the poller', async () => {
   const stop = startScanPolling({ getClient: async () => createScanClient({ baseUrl: 'http://x:1', token: 't', fetchImpl: async () => { throw new Error('offline'); } }), onScan: () => assert.fail(), intervalMs: 5 });
   await new Promise((r) => setTimeout(r, 30));
   stop();
+});
+
+test('picking a saved plate subtracts its weight and keeps it as provenance', () => {
+  const s = scan({ measured_total_grams: 650, plate: { status: 'uncertain', plate: null, candidates: [] }, area: { slices: [] } });
+  const picked = applyPlateChoice(s, { id: 'p1', name: 'Dinner plate', weight_g: 400 });
+  assert.equal(picked.net_grams, 250);
+  assert.equal(picked.tare_g, 400);
+  assert.equal(picked.plate.status, 'user_selected');
+  const snap = scanSnapshot(picked);
+  assert.equal(snap.plate.plate.id, 'p1');
+  assert.deepEqual(snap.area, { slices: [] });
+  assert.throws(() => applyPlateChoice(s, { id: 'p2', weight_g: 700 }));
 });

@@ -80,7 +80,7 @@ export const MIGRATIONS = [
   WHEN EXISTS (SELECT 1 FROM outbox WHERE meal_id = OLD.id)
   BEGIN SELECT RAISE(ABORT, 'meal has unsynchronized changes'); END;
   `,
-  // v2: cloud sync. Edits already sent to Firestore but not yet acknowledged (lets a retry recognise
+  // v2: cloud sync. Edits already sent to backup server but not yet acknowledged (lets a retry recognise
   // its own landed write after a lost ack), one open conflict per meal, and on-device demo samples
   // re-tagged as source_kind 'sample' so they can never enter the outbox or reach the cloud.
   `
@@ -105,7 +105,7 @@ export const MIGRATIONS = [
   // synced yet); rev/updated_at give a future sync the same optimistic-concurrency base as meals.
   `
   CREATE TABLE IF NOT EXISTS user_preferences (
-    owner_key TEXT PRIMARY KEY NOT NULL, -- Firebase uid, or '' for this device before its first sign-in
+    owner_key TEXT PRIMARY KEY NOT NULL, -- local owner id, or '' for this device before its first assignment
     prefs_json TEXT NOT NULL,
     rev INTEGER NOT NULL CHECK (rev >= 1),
     updated_at INTEGER NOT NULL
@@ -115,13 +115,22 @@ export const MIGRATIONS = [
   `
   CREATE TABLE IF NOT EXISTS assistant_messages (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    owner_key TEXT NOT NULL, -- Firebase uid, or '' before the first sign-in
+    owner_key TEXT NOT NULL, -- local owner id, or '' before the first assignment
     conversation_id TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
     content_json TEXT NOT NULL,
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS assistant_messages_owner ON assistant_messages (owner_key, seq);
+  `,
+  // v5: derived micronutrient totals per meal (per-item values live in meals.items_json;
+  // old meals without a row resolve to unknown/null for all 17 fields, never 0).
+  `
+  CREATE TABLE IF NOT EXISTS meal_micros (
+    meal_id TEXT PRIMARY KEY NOT NULL REFERENCES meals(id) ON DELETE CASCADE,
+    micros_json TEXT NOT NULL,
+    missing_json TEXT NOT NULL
+  );
   `,
 ];
 

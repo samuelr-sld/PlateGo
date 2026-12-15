@@ -35,20 +35,21 @@ test('empty day has zero meals and no totals', () => {
 });
 
 test('syncPill never shows raw errors and prioritises conflicts', () => {
-  assert.equal(syncPill({ uid: null }).label, 'Saved on this phone');
-  assert.equal(syncPill({ uid: 'u', conflicts: 2, status: { state: 'error', error: 'boom' } }).label, '2 meals need your choice');
-  assert.equal(syncPill({ uid: 'u', conflicts: 1 }).label, '1 meal needs your choice');
-  const err = syncPill({ uid: 'u', conflicts: 0, status: { state: 'error', error: 'permission-denied' } });
-  assert.equal(err.label, 'Sync paused · will retry');
-  assert.equal(syncPill({ uid: 'u', unsynced: 3, status: { state: 'idle' } }).label, '3 waiting to sync');
-  assert.equal(syncPill({ uid: 'u', unsynced: 0, status: { state: 'idle' } }).label, 'Up to date');
-  assert.equal(syncPill({ uid: 'u', unsynced: 0, status: null }), null);
+  assert.equal(syncPill({ paired: false }), null);
+  assert.equal(syncPill({ uid: null }), null);
+  assert.equal(syncPill({ paired: true, conflicts: 2, status: { state: 'error', error: 'boom' } }).label, '2 meals need your choice');
+  assert.equal(syncPill({ paired: true, conflicts: 1 }).label, '1 meal needs your choice');
+  const err = syncPill({ paired: true, conflicts: 0, status: { state: 'error', error: 'http_503' } });
+  assert.equal(err.label, 'Backup paused · scanner offline');
+  assert.equal(syncPill({ paired: true, unsynced: 3, status: { state: 'idle' } }).label, '3 waiting to back up');
+  assert.equal(syncPill({ paired: true, unsynced: 0, status: { state: 'idle' } }).label, 'Backed up');
+  assert.equal(syncPill({ paired: true, unsynced: 0, status: null }), null);
 });
 
 test('scaleIndicator maps every link state and defaults to checking', () => {
   assert.equal(scaleIndicator('online').tone, 'ok');
   assert.equal(scaleIndicator('offline').tone, 'warn');
-  assert.equal(scaleIndicator('unpaired').title, 'Scale not paired');
+  assert.equal(scaleIndicator('unpaired').title, 'Scale not set up');
   assert.equal(scaleIndicator(undefined).title, 'Looking for your scale…');
 });
 

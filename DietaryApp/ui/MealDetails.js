@@ -1,14 +1,19 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, SafeAreaView, Alert, Platform } from 'react-native';
-import { mealTotals, nutrientsForServing } from '../domain/meal';
+import { Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RevisionConflictError } from '../data/mealRepository';
+import { mealTotals, nutrientsForServing } from '../domain/meal';
+import { MICRO_FIELDS, mealMicroSummary } from '../domain/micronutrients';
+import { formatPlateDiameter } from '../domain/plates';
+import { plateInfo } from '../domain/screenViews';
+import { PlateAreaPie } from './Charts';
+import { Button, Card, FadeInUp, Icon, ProgressBar, Screen, SheetHeader, Tag } from './components';
+import { useTheme } from './theme';
 
 const fmt = (v) => (v == null ? '—' : v);
 const cap = (c) => c[0].toUpperCase() + c.slice(1);
 const when = (ms) => (ms == null ? 'Undated' : new Date(ms).toLocaleString());
 
 const confirm = (title, message, onYes) => {
-  // react-native-web's Alert ignores buttons, so the browser dialog is the only confirmation there.
   if (Platform.OS === 'web') {
     if (globalThis.confirm?.(`${title}\n\n${message}`)) onYes();
     return;
@@ -18,31 +23,47 @@ const confirm = (title, message, onYes) => {
 
 export const syncLabel = (meal, { pending, conflict }) => {
   if (meal.source.kind === 'sample') return 'Sample demo data · on this device only, never synced';
-  if (conflict) return '⚠ Sync conflict · choose which version to keep below';
-  if (meal.ownerStatus === 'pending') return 'Saved on this device · syncs after sign-in';
-  if (pending) return 'Saved on this device · waiting to sync';
-  return 'Synced';
+  if (conflict) return 'Sync conflict · choose which version to keep below';
+  if (meal.ownerStatus === 'pending') return 'Saved on this device';
+  if (pending) return 'Saved on this device · waiting to back up';
+  return 'Backed up';
 };
 
 const Version = ({ title, m }) => {
+  const { colors, radius, space, type } = useTheme();
   let t = {};
-  try { t = mealTotals(m.items); } catch { /* cloud copy is untrusted; show unknown rather than crash */ }
+  try { t = mealTotals(m.items); } catch { /* cloud copy is untrusted */ }
   return (
-    <View style={s.version}>
-      <Text style={s.versionTitle}>{title}</Text>
-      {m.deletedAt != null && <Text style={s.deleted}>Deleted</Text>}
-      <Text style={s.vLine}>{cap(String(m.category || 'unknown'))} · {when(m.loggedAt)}</Text>
-      {(Array.isArray(m.items) ? m.items : []).map((it, i) => <Text key={i} style={s.vLine}>• {String(it?.name)} {String(it?.grams)} g</Text>)}
-      <Text style={s.vLine}>{fmt(t.calories)} kcal · P {fmt(t.protein)} · C {fmt(t.carbs)} · F {fmt(t.fat)}</Text>
+    <View style={[s.version, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, padding: space.sm }]}>
+      <Text style={[type.caption, { color: colors.text, fontWeight: '700', marginBottom: space.xs }]}>{title}</Text>
+      {m.deletedAt != null && <Text style={[type.caption, { color: colors.status.error, fontWeight: '700' }]}>Deleted</Text>}
+      <Text style={[type.caption, { color: colors.textSecondary }]}>{cap(String(m.category || 'unknown'))} · {when(m.loggedAt)}</Text>
+      {(Array.isArray(m.items) ? m.items : []).map((it, i) => (
+        <Text key={i} style={[type.caption, { color: colors.text }]}>• {String(it?.name)} {String(it?.grams)} g</Text>
+      ))}
+      <Text style={[type.caption, { color: colors.text, fontVariant: ['tabular-nums'], marginTop: space.xs }]}>
+        {fmt(t.calories)} kcal · P {fmt(t.protein)} · C {fmt(t.carbs)} · F {fmt(t.fat)}
+      </Text>
     </View>
   );
 };
 
 // Details of one canonical (SQLite) meal: items, totals, sync state, edit, delete and conflict choice.
-export default function MealDetails({ repo, meal, conflict, pending, onEdit, onClose, children }) {
+export default function MealDetails({ repo, meal, conflict, pending, onEdit, onOpenMicronutrients, onClose }) {
+  const { colors, nutrition, radius, space, type } = useTheme();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const sample = meal.source.kind === 'sample';
+  const micro = mealMicroSummary(meal.items);
+  const fiberTotal = micro.nutrients?.fiber_g?.total ?? null;
+  const macroSum = (meal.totals.protein ?? 0) + (meal.totals.carbs ?? 0) + (meal.totals.fat ?? 0) + (fiberTotal ?? 0);
+  const macroBars = [
+    ['Protein', meal.totals.protein, nutrition.protein],
+    ['Carbs', meal.totals.carbs, nutrition.carbs],
+    ['Fat', meal.totals.fat, nutrition.fat],
+    ['Fiber', fiberTotal, nutrition.fiber],
+  ];
+  const plate = plateInfo(meal);
 
   const run = async (fn) => {
     setBusy(true);
@@ -67,99 +88,148 @@ export default function MealDetails({ repo, meal, conflict, pending, onEdit, onC
   );
 
   return (
-    <SafeAreaView style={s.container}>
-      <ScrollView contentContainerStyle={{ padding: 20 }}>
-        <View style={s.header}>
-          <Text style={s.title}>{cap(meal.category)} {sample && <Text style={s.sampleBadge}> SAMPLE </Text>}</Text>
-          <TouchableOpacity onPress={onClose} style={s.closeBtn} accessibilityLabel="Close">
-            <Text style={s.closeText}>✕</Text>
-          </TouchableOpacity>
-        </View>
-        <Text style={s.sub}>{meal.loggedAt == null ? 'Undated meal' : `Eaten at ${when(meal.loggedAt)}`}</Text>
-        <Text style={s.sub}>
-          {meal.source.kind === 'camera' ? 'From a camera scan (original scan kept unchanged)' : sample ? 'Sample demo data' : 'Entered manually'}
-        </Text>
-        <Text style={[s.sync, conflict && { color: '#b45309' }]}>{syncLabel(meal, { pending, conflict })}</Text>
+    <Screen padded={false}>
+      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
+        <SheetHeader title={cap(meal.category)} onClose={onClose} />
+        {sample && <Tag label="Sample" tone="warn" />}
 
-        <Text style={s.heading}>Foods</Text>
-        {meal.items.map((it) => {
-          const n = nutrientsForServing(it.per100g, it.grams);
-          return (
-            <View key={it.id} style={s.itemRow}>
-              <Text style={s.itemName}>{it.name} · {it.grams} g</Text>
-              <Text style={s.itemVals}>{fmt(n.calories)} kcal · P {fmt(n.protein)} · C {fmt(n.carbs)} · F {fmt(n.fat)}</Text>
-            </View>
-          );
-        })}
-        <View style={s.totals}>
-          <Text style={s.totalsText}>
-            Total {fmt(meal.totals.calories)} kcal · Protein {fmt(meal.totals.protein)} g · Carbs {fmt(meal.totals.carbs)} g · Fat {fmt(meal.totals.fat)} g
+        <View style={{ gap: space.xs }}>
+          <Text style={[type.footnote, { color: colors.textSecondary }]}>
+            {meal.loggedAt == null ? 'Undated meal' : `Eaten at ${when(meal.loggedAt)}`}
           </Text>
-          {Object.values(meal.totals).some((v) => v == null) && <Text style={s.note}>— = unknown (not counted as zero)</Text>}
+          <Text style={[type.footnote, { color: colors.textSecondary }]}>
+            {meal.source.kind === 'camera' ? 'From a camera scan (original scan kept unchanged)' : sample ? 'Sample demo data' : 'Entered manually'}
+          </Text>
+          {plate.text && (
+            <Text style={[type.footnote, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
+              {plate.tareApplied && plate.plateName
+                ? `${plate.text} (${plate.plateName}${plate.tareG != null ? `, ${plate.tareG} g` : ''}${formatPlateDiameter(meal.originalScan?.plate?.plate?.diameter_mm) ? ` · ${formatPlateDiameter(meal.originalScan.plate.plate.diameter_mm)}` : ''})`
+                : plate.text}
+            </Text>
+          )}
+          <View style={[s.syncRow, { gap: space.xs, marginTop: space.xs }]}>
+            {conflict && <Icon name="alert" color={colors.status.warning} size={16} />}
+            <Text style={[type.footnote, { color: conflict ? colors.status.warning : colors.status.success, fontWeight: '600', flex: 1 }]}>
+              {syncLabel(meal, { pending, conflict })}
+            </Text>
+          </View>
         </View>
 
-        {conflict && (
-          <View style={s.conflict}>
-            <Text style={s.heading}>This meal was changed on another device</Text>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Version title="This device" m={meal} />
-              {conflict.remote ? <Version title="Cloud" m={conflict.remote} /> : <View style={s.version}><Text>Cloud copy missing</Text></View>}
+        <FadeInUp index={0}>
+          <Card variant="hero">
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
+              <View style={{ alignItems: 'center', minWidth: 88, gap: 4 }}>
+                <Icon name="flame" color={colors.primary} size={22} />
+                <Text style={[type.display, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
+                  {fmt(meal.totals.calories)}
+                </Text>
+                <Text style={[type.caption, { color: colors.textSecondary }]}>Total kcal</Text>
+              </View>
+              <View style={{ flex: 1, gap: space.sm }}>
+                {macroBars.map(([label, val, tint]) => (
+                  <ProgressBar
+                    key={label}
+                    label={label}
+                    value={val == null ? '—' : `${val} g`}
+                    fraction={val != null && macroSum > 0 ? val / macroSum : 0}
+                    tint={tint}
+                  />
+                ))}
+              </View>
             </View>
-            <TouchableOpacity style={[s.btn, { backgroundColor: '#1e3a8a' }]} disabled={busy} onPress={() => run(() => repo.resolveConflict(conflict.id, 'local'))}>
-              <Text style={s.btnText}>Keep this device's version</Text>
-            </TouchableOpacity>
-            {conflict.remote && (
-              <TouchableOpacity style={[s.btn, { backgroundColor: '#475569' }]} disabled={busy} onPress={() => run(() => repo.resolveConflict(conflict.id, 'cloud'))}>
-                <Text style={s.btnText}>Keep cloud version</Text>
-              </TouchableOpacity>
+            {Object.values(meal.totals).some((v) => v == null) && (
+              <Text style={[type.caption, { color: colors.textSecondary, marginTop: space.sm }]}>
+                — = unknown (not counted as zero)
+              </Text>
             )}
-            <Text style={s.note}>Keeping this device's version is re-checked against the cloud; if it changed again you will be asked again.</Text>
-          </View>
+          </Card>
+        </FadeInUp>
+
+        <FadeInUp index={1}>
+          <Card>
+            <View style={{ gap: space.sm }}>
+              <Text style={[type.headline, { color: colors.text }]}>Foods</Text>
+              {meal.items.map((it) => {
+                const n = nutrientsForServing(it.per100g, it.grams);
+                return (
+                  <View key={it.id} style={[s.itemRow, { paddingVertical: space.xs }]}>
+                    <Text style={[type.body, { color: colors.text, fontWeight: '600', fontVariant: ['tabular-nums'] }]}>
+                      {it.name} · {it.grams} g
+                    </Text>
+                    <Text style={[type.caption, { color: colors.textSecondary, fontVariant: ['tabular-nums'], marginTop: 2 }]}>
+                      {fmt(n.calories)} kcal · P {fmt(n.protein)} · C {fmt(n.carbs)} · F {fmt(n.fat)}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          </Card>
+        </FadeInUp>
+
+        {meal.originalScan?.area && (
+          <FadeInUp index={2}>
+            <Card>
+              <PlateAreaPie area={meal.originalScan.area} />
+            </Card>
+          </FadeInUp>
         )}
 
-        {error && <Text style={s.error}>{error}</Text>}
+        {onOpenMicronutrients && (
+          <FadeInUp index={3}>
+            <Card>
+              <View style={{ gap: space.sm }}>
+                <Text style={[type.headline, { color: colors.text }]}>Vitamins & minerals</Text>
+                <Text style={[type.footnote, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
+                  {micro.completeCount > 0
+                    ? `${micro.completeCount} of ${MICRO_FIELDS.length} nutrients complete across ${micro.totalFoods} ${micro.totalFoods === 1 ? 'food' : 'foods'}.`
+                    : 'No vitamin or mineral data recorded for this meal.'}
+                </Text>
+                <Button variant="secondary" label="View vitamins & minerals" onPress={onOpenMicronutrients} />
+              </View>
+            </Card>
+          </FadeInUp>
+        )}
 
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-          <TouchableOpacity style={[s.btn, { flex: 1, backgroundColor: '#10b981' }]} disabled={busy} onPress={onEdit}>
-            <Text style={s.btnText}>Edit</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[s.btn, { flex: 1, backgroundColor: '#dc2626' }]} disabled={busy} onPress={remove}>
-            <Text style={s.btnText}>Delete</Text>
-          </TouchableOpacity>
+        {conflict && (
+          <Card>
+            <View style={{ gap: space.sm }}>
+              <Text style={[type.headline, { color: colors.status.warning }]}>This meal was changed on another device</Text>
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <Version title="This device" m={meal} />
+                {conflict.remote ? (
+                  <Version title="Cloud" m={conflict.remote} />
+                ) : (
+                  <View style={[s.version, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, padding: space.sm }]}>
+                    <Text style={[type.caption, { color: colors.textSecondary }]}>Cloud copy missing</Text>
+                  </View>
+                )}
+              </View>
+              <Button label="Keep this device's version" disabled={busy} onPress={() => run(() => repo.resolveConflict(conflict.id, 'local'))} />
+              {conflict.remote && (
+                <Button variant="secondary" label="Keep cloud version" disabled={busy} onPress={() => run(() => repo.resolveConflict(conflict.id, 'cloud'))} />
+              )}
+              <Text style={[type.caption, { color: colors.textSecondary }]}>
+                Keeping this device's version is re-checked against the cloud; if it changed again you will be asked again.
+              </Text>
+            </View>
+          </Card>
+        )}
+
+        {error && <Text style={[type.footnote, { color: colors.status.error }]} accessibilityRole="alert">{error}</Text>}
+
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
+          <Button label="Edit" icon="edit" disabled={busy} onPress={onEdit} style={{ flex: 1 }} />
+          <Button variant="danger" label="Delete" icon="trash" disabled={busy} onPress={remove} style={{ flex: 1 }} />
         </View>
 
-        {children}
-
-        <TouchableOpacity style={[s.btn, { backgroundColor: '#111827', marginBottom: 30 }]} onPress={onClose}>
-          <Text style={s.btnText}>Done</Text>
-        </TouchableOpacity>
+        <Button variant="secondary" label="Done" onPress={onClose} style={{ marginBottom: space.lg }} />
       </ScrollView>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#ffffff' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { fontSize: 20, fontWeight: '800', color: '#111827', flex: 1 },
-  sampleBadge: { fontSize: 12, color: '#ffffff', backgroundColor: '#f59e0b', fontWeight: '800' },
-  closeBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center' },
-  closeText: { fontSize: 13, fontWeight: 'bold', color: '#475569' },
-  sub: { fontSize: 13, color: '#6b7280', marginTop: 4 },
-  sync: { fontSize: 13, color: '#047857', marginTop: 6, fontWeight: '600' },
-  heading: { fontSize: 16, fontWeight: '700', color: '#374151', marginTop: 16, marginBottom: 8 },
-  itemRow: { paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
-  itemName: { fontSize: 14, fontWeight: '600', color: '#111827' },
-  itemVals: { fontSize: 12, color: '#4b5563', marginTop: 2 },
-  totals: { backgroundColor: '#ecfdf5', borderRadius: 10, padding: 10, marginTop: 10 },
-  totalsText: { fontSize: 13, color: '#065f46', fontWeight: '600' },
-  note: { fontSize: 11, color: '#6b7280', fontStyle: 'italic', marginTop: 4 },
-  conflict: { backgroundColor: '#fffbeb', borderColor: '#fcd34d', borderWidth: 1, borderRadius: 12, padding: 12, marginTop: 14 },
-  version: { flex: 1, backgroundColor: '#ffffff', borderRadius: 8, padding: 8, borderWidth: 1, borderColor: '#e5e7eb' },
-  versionTitle: { fontSize: 12, fontWeight: '800', color: '#1e293b', marginBottom: 4 },
-  vLine: { fontSize: 12, color: '#334155', marginVertical: 1 },
-  deleted: { fontSize: 12, fontWeight: '800', color: '#dc2626' },
-  error: { color: '#b91c1c', fontSize: 13, marginTop: 10 },
-  btn: { paddingVertical: 12, borderRadius: 12, alignItems: 'center', marginTop: 8 },
-  btnText: { color: '#ffffff', fontSize: 14, fontWeight: 'bold' },
+  syncRow: { flexDirection: 'row', alignItems: 'center' },
+  itemRow: {},
+  version: { flex: 1, borderWidth: 1 },
 });

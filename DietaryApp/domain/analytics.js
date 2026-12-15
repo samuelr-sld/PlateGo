@@ -1,7 +1,7 @@
 // Deterministic nutrition engine over canonical meals (the SQLite diary, as returned by the repository).
 // Pure: no I/O and no clock (callers pass `today`). Never fabricates data: an unknown nutrient is never
 // counted as 0, a day with no logged meals has no value (not 0 kcal), and results name the meals they used.
-// Read-only Firestore history is deliberately not an input: SQLite is the source for all calculations.
+// Read-only external history is not an input: SQLite is the source for all calculations.
 import { NUTRIENTS, CATEGORIES, addDays, roundTo } from './meal.js';
 
 export const PERIODS = ['day', 'week', 'month'];
