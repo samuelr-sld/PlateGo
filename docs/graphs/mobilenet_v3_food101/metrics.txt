@@ -1,0 +1,112 @@
+weights: mobilenet_v3_food101_best.pt (mobilenet_v3_large)
+val images: 25250
+Top-1: 83.13%
+Top-5: 95.02%
+
+                         precision    recall  f1-score   support
+
+              apple_pie     0.6784    0.5400    0.6013       250
+         baby_back_ribs     0.8367    0.8200    0.8283       250
+                baklava     0.8675    0.8640    0.8657       250
+         beef_carpaccio     0.8635    0.8600    0.8617       250
+           beef_tartare     0.8487    0.8080    0.8279       250
+             beet_salad     0.7480    0.7600    0.7540       250
+               beignets     0.8496    0.9040    0.8760       250
+               bibimbap     0.8966    0.9360    0.9159       250
+          bread_pudding     0.6236    0.6560    0.6394       250
+      breakfast_burrito     0.7636    0.6720    0.7149       250
+             bruschetta     0.7413    0.7680    0.7544       250
+           caesar_salad     0.8604    0.9120    0.8854       250
+                cannoli     0.8926    0.8640    0.8780       250
+          caprese_salad     0.8224    0.8520    0.8369       250
+            carrot_cake     0.7829    0.8080    0.7953       250
+                ceviche     0.7113    0.6800    0.6953       250
+           cheese_plate     0.8571    0.8880    0.8723       250
+             cheesecake     0.7788    0.6480    0.7074       250
+          chicken_curry     0.8311    0.7480    0.7874       250
+     chicken_quesadilla     0.7643    0.8560    0.8075       250
+          chicken_wings     0.8889    0.8960    0.8924       250
+         chocolate_cake     0.7801    0.7520    0.7658       250
+       chocolate_mousse     0.6075    0.6440    0.6252       250
+                churros     0.8824    0.9000    0.8911       250
+           clam_chowder     0.8649    0.8960    0.8802       250
+          club_sandwich     0.8506    0.8880    0.8689       250
+             crab_cakes     0.7376    0.7760    0.7563       250
+           creme_brulee     0.8769    0.9120    0.8941       250
+          croque_madame     0.8677    0.8920    0.8797       250
+              cup_cakes     0.8755    0.9280    0.9010       250
+           deviled_eggs     0.9395    0.9320    0.9357       250
+                 donuts     0.8661    0.8280    0.8466       250
+              dumplings     0.9143    0.8960    0.9051       250
+                edamame     0.9920    0.9960    0.9940       250
+          eggs_benedict     0.8941    0.9120    0.9030       250
+              escargots     0.8988    0.9240    0.9112       250
+                falafel     0.8253    0.7560    0.7891       250
+           filet_mignon     0.6809    0.7000    0.6903       250
+         fish_and_chips     0.9000    0.9000    0.9000       250
+              foie_gras     0.6786    0.6080    0.6414       250
+           french_fries     0.9154    0.9520    0.9333       250
+      french_onion_soup     0.8302    0.8800    0.8544       250
+           french_toast     0.7689    0.7720    0.7705       250
+         fried_calamari     0.8074    0.8720    0.8385       250
+             fried_rice     0.8494    0.8800    0.8644       250
+          frozen_yogurt     0.8630    0.9320    0.8962       250
+           garlic_bread     0.8207    0.8240    0.8224       250
+                gnocchi     0.7520    0.7400    0.7460       250
+            greek_salad     0.8508    0.8440    0.8474       250
+grilled_cheese_sandwich     0.7069    0.8200    0.7593       250
+         grilled_salmon     0.7358    0.7800    0.7573       250
+              guacamole     0.9066    0.9320    0.9191       250
+                  gyoza     0.8511    0.8920    0.8711       250
+              hamburger     0.8625    0.8280    0.8449       250
+      hot_and_sour_soup     0.9357    0.9320    0.9339       250
+                hot_dog     0.9174    0.8440    0.8792       250
+       huevos_rancheros     0.7397    0.6480    0.6908       250
+                 hummus     0.8205    0.7680    0.7934       250
+              ice_cream     0.8117    0.7240    0.7653       250
+                lasagna     0.7590    0.7560    0.7575       250
+         lobster_bisque     0.8403    0.8840    0.8616       250
+  lobster_roll_sandwich     0.9342    0.9080    0.9209       250
+    macaroni_and_cheese     0.8487    0.8080    0.8279       250
+               macarons     0.9797    0.9640    0.9718       250
+              miso_soup     0.9393    0.9280    0.9336       250
+                mussels     0.9234    0.9160    0.9197       250
+                 nachos     0.8306    0.8240    0.8273       250
+               omelette     0.7787    0.7320    0.7546       250
+            onion_rings     0.9016    0.9160    0.9087       250
+                oysters     0.9558    0.9520    0.9539       250
+               pad_thai     0.8404    0.9480    0.8910       250
+                 paella     0.8797    0.8480    0.8635       250
+               pancakes     0.8898    0.8720    0.8808       250
+            panna_cotta     0.7578    0.7760    0.7668       250
+            peking_duck     0.9012    0.8760    0.8884       250
+                    pho     0.9046    0.9480    0.9258       250
+                  pizza     0.8902    0.9080    0.8990       250
+              pork_chop     0.6571    0.6440    0.6505       250
+                poutine     0.8952    0.8880    0.8916       250
+              prime_rib     0.8708    0.8360    0.8531       250
+   pulled_pork_sandwich     0.8178    0.8440    0.8307       250
+                  ramen     0.8735    0.8560    0.8646       250
+                ravioli     0.7143    0.6800    0.6967       250
+        red_velvet_cake     0.9008    0.8720    0.8862       250
+                risotto     0.7708    0.7800    0.7753       250
+                 samosa     0.8417    0.8080    0.8245       250
+                sashimi     0.8614    0.9200    0.8897       250
+               scallops     0.7458    0.7160    0.7306       250
+          seaweed_salad     0.9592    0.9400    0.9495       250
+       shrimp_and_grits     0.7338    0.7720    0.7524       250
+    spaghetti_bolognese     0.9388    0.9200    0.9293       250
+    spaghetti_carbonara     0.9237    0.9200    0.9218       250
+           spring_rolls     0.8631    0.8320    0.8473       250
+                  steak     0.5628    0.5560    0.5594       250
+   strawberry_shortcake     0.8281    0.8480    0.8379       250
+                  sushi     0.8543    0.8440    0.8491       250
+                  tacos     0.7519    0.8120    0.7808       250
+               takoyaki     0.8726    0.9040    0.8880       250
+               tiramisu     0.7795    0.7920    0.7857       250
+           tuna_tartare     0.7149    0.7120    0.7134       250
+                waffles     0.8735    0.8560    0.8646       250
+
+               accuracy                         0.8313     25250
+              macro avg     0.8312    0.8313    0.8306     25250
+           weighted avg     0.8312    0.8313    0.8306     25250

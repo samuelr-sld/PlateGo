@@ -55,14 +55,14 @@ No runtime application, service or hardware interface exists in the repository. 
 weights/
   yolo11s_food_best.pt        Trained YOLO11s-seg food segmentation checkpoint
 yolo_pipeline/
-  convert_foodseg.py          FoodSeg103 masks to YOLO polygon labels
-  build_data_yaml.py          category_id.txt to data.yaml
+  scripts/convert_foodseg.py  FoodSeg103 masks to YOLO polygon labels
+  scripts/build_data_yaml.py  category_id.txt to data.yaml
   category_id.txt             FoodSeg103 category list
   data.yaml                   Dataset and class configuration for training
-  train.py                    Training configuration and entry point
-  model_test.py               Prediction on a single image
-  visualize_seg.py            Draw polygon labels over an image
-  test.py, inspect_foodseg.py, importtorch.py   Small inspection and environment checks
+  scripts/train.py            Training configuration and entry point
+  scripts/model_test.py       Prediction on a single image
+  scripts/visualize_seg.py    Draw polygon labels over an image
+  scripts/test.py, inspect_foodseg.py, importtorch.py, extract_local_foodseg.py   Small inspection and environment checks
   yolo11s-seg.pt              Pretrained base checkpoint used by train.py
   yolo11n-seg.pt, yolo26n.pt  Additional base checkpoints (not used by any script)
 ```
