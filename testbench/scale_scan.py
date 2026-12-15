@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Callable, Literal, Optional
 
 from fastapi import APIRouter
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from .regions import MAX_WEIGHT_G
@@ -269,8 +269,12 @@ class AckIn(BaseModel):
 
 
 class RegisterIn(BaseModel):
-    name: str = Field(min_length=1, max_length=60)
+    name: str = Field("Unnamed plate", min_length=1, max_length=60)   # the app names it after the scan (PATCH)
     diameter_mm: Optional[float] = Field(None, gt=0, le=600)
+
+
+class RenameIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
 
 
 def build_router(coord: ScanCoordinator, listener: Optional[SerialListener], plates=None) -> APIRouter:
@@ -304,6 +308,20 @@ def build_router(coord: ScanCoordinator, listener: Optional[SerialListener], pla
         @router.get("/api/plates")
         def list_plates():
             return {"plates": plates.list()}
+
+        @router.get("/api/plates/{plate_id}/image")
+        def plate_image(plate_id: str):
+            if plates.get(plate_id) is None or not plates.image_path(plate_id).is_file():   # only ids we saved: no path tricks
+                return JSONResponse({"error": {"code": "image_not_found", "message": "No photo for this plate"}}, status_code=404)
+            return FileResponse(plates.image_path(plate_id), media_type="image/png")
+
+        @router.patch("/api/plates/{plate_id}")
+        def rename_plate(plate_id: str, body: RenameIn):
+            try:
+                plate = plates.rename(plate_id, body.name)
+            except ValueError as exc:
+                return JSONResponse({"error": {"code": "invalid_name", "message": str(exc)}}, status_code=422)
+            return plate or JSONResponse({"error": {"code": "plate_not_found", "message": f"No plate '{plate_id}'"}}, status_code=404)
 
         @router.delete("/api/plates/{plate_id}")
         def delete_plate(plate_id: str):

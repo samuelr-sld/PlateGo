@@ -163,7 +163,21 @@ def create_app(settings: Settings | None = None, pipeline=None, nutrition: Nutri
         geo, _ = localize_plate(rgb, camera_id)
         if geo is None:
             raise RuntimeError("The plate rim was not found. Centre the plate under the camera and try again.")
-        return plates.add(name=reg["name"], weight_g=reg["weight_g"], diameter_mm=reg["diameter_mm"], camera_id=camera_id, rgb=rgb, geo=geo)
+        plate = plates.add(name=reg["name"], weight_g=reg["weight_g"], diameter_mm=reg["diameter_mm"], camera_id=camera_id, rgb=rgb, geo=geo)
+        try:
+            save_cutout(rgb, geo, plates.image_path(plate["id"]))
+        except Exception:                  # the photo is a bonus; the plate is already saved
+            log.exception("plate %s: background removal failed", plate["id"])
+        return plates.get(plate["id"])
+
+    def save_cutout(rgb, geo, path):
+        from PIL import Image
+        from .cutout_plate import cutout   # loads the rembg model on first use
+        m = geo.radius_px * 1.15
+        box = (max(0, int(geo.center_x - m)), max(0, int(geo.center_y - m)),
+               min(rgb.shape[1], int(geo.center_x + m)), min(rgb.shape[0], int(geo.center_y + m)))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        cutout(Image.fromarray(rgb).crop(box), path)
 
     def recognise(rgb, camera_id, gross_g):
         geo, source = localize_plate(rgb, camera_id)

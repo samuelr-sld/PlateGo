@@ -33,7 +33,7 @@ H_BINS, S_BINS = 30, 16
 SCHEMA = """CREATE TABLE IF NOT EXISTS plates (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, weight_g REAL NOT NULL, diameter_mm REAL,
     camera_id TEXT, image_width INTEGER NOT NULL, image_height INTEGER NOT NULL, radius_px REAL NOT NULL,
-    rim_signature TEXT NOT NULL, created_at TEXT NOT NULL)"""
+    rim_signature TEXT NOT NULL, created_at TEXT NOT NULL, diameter_auto INTEGER NOT NULL DEFAULT 0)"""
 
 
 def _now() -> str:
@@ -67,6 +67,9 @@ class PlateRegistry:
         c = sqlite3.connect(self.path)
         c.row_factory = sqlite3.Row
         c.execute(SCHEMA)
+        c.execute("CREATE TABLE IF NOT EXISTS plate_scale (camera_id TEXT PRIMARY KEY, mm_per_width REAL NOT NULL)")   # px-to-mm, survives plate deletion
+        if "diameter_auto" not in [r[1] for r in c.execute("PRAGMA table_info(plates)")]:   # older database
+            c.execute("ALTER TABLE plates ADD COLUMN diameter_auto INTEGER NOT NULL DEFAULT 0")
         return c
 
     def _rows(self) -> list[dict]:
@@ -83,25 +86,62 @@ class PlateRegistry:
             raise ValueError("weight_g must be greater than 0")
         if diameter_mm is not None and not (diameter_mm > 0):
             raise ValueError("diameter_mm must be greater than 0")
-        row = {"id": uuid.uuid4().hex[:12], "name": name.strip(), "weight_g": round(float(weight_g), 1), "diameter_mm": diameter_mm,
+        auto = diameter_mm is None
+        if auto:
+            diameter_mm = self._estimate_diameter(camera_id, geo)
+        row = {"diameter_auto": int(auto and diameter_mm is not None), "id": uuid.uuid4().hex[:12], "name": name.strip(), "weight_g": round(float(weight_g), 1), "diameter_mm": diameter_mm,
                "camera_id": camera_id, "image_width": geo.image_width, "image_height": geo.image_height,
                "radius_px": float(geo.radius_px), "rim_signature": json.dumps(rim_signature(rgb, geo)), "created_at": _now()}
         with self._lock, self._conn() as c:
             c.execute(f"INSERT INTO plates ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+            if not auto:
+                c.execute("INSERT OR REPLACE INTO plate_scale VALUES (?, ?)", (camera_id or "", diameter_mm * geo.image_width / geo.radius_px))
         return self._public(row)
+
+    def _estimate_diameter(self, camera_id: Optional[str], geo: PlateGeometry) -> Optional[float]:
+        """Scale from the newest plate on this camera whose diameter was TYPED (the camera is fixed). None without one."""
+        if self.path.exists():
+            with self._conn() as c:
+                row = c.execute("SELECT mm_per_width FROM plate_scale WHERE camera_id = ?", (camera_id or "",)).fetchone()
+            if row:
+                return round(row[0] * geo.radius_px / geo.image_width, 1)
+        for r in reversed(self._rows()):
+            if r["diameter_mm"] and not r["diameter_auto"] and r["camera_id"] == camera_id:
+                ref_rel = r["radius_px"] / r["image_width"]
+                return round(r["diameter_mm"] * (geo.radius_px / geo.image_width) / ref_rel, 1)
+        return None
+
+    def image_path(self, plate_id: str) -> Path:
+        return self.path.parent / "plate_images" / f"{plate_id}.png"
+
+    def get(self, plate_id: str) -> Optional[dict]:
+        return next((p for p in self.list() if p["id"] == plate_id), None)
 
     def list(self) -> list[dict]:
         return [self._public(r) for r in self._rows()]
+
+    def rename(self, plate_id: str, name: str) -> Optional[dict]:
+        if not name.strip():
+            raise ValueError("name is required")
+        if self.get(plate_id) is None:
+            return None
+        with self._lock, self._conn() as c:
+            c.execute("UPDATE plates SET name = ? WHERE id = ?", (name.strip(), plate_id))
+        return self.get(plate_id)
 
     def delete(self, plate_id: str) -> bool:
         if not self.path.exists():
             return False
         with self._lock, self._conn() as c:
-            return c.execute("DELETE FROM plates WHERE id = ?", (plate_id,)).rowcount > 0
+            found = c.execute("DELETE FROM plates WHERE id = ?", (plate_id,)).rowcount > 0
+        if found:
+            self.image_path(plate_id).unlink(missing_ok=True)
+        return found
 
-    @staticmethod
-    def _public(row: dict) -> dict:
-        return {k: row[k] for k in ("id", "name", "weight_g", "diameter_mm", "camera_id", "created_at")}
+    def _public(self, row: dict) -> dict:
+        out = {k: row[k] for k in ("id", "name", "weight_g", "diameter_mm", "camera_id", "created_at")}
+        out["image_url"] = f"/api/plates/{row['id']}/image" if self.image_path(row["id"]).is_file() else None
+        return out
 
     def match(self, rgb: np.ndarray, geo: PlateGeometry, camera_id: Optional[str], gross_g: float, min_net_g: float) -> dict:
         """{"status": matched|uncertain|none, "plate": public row or None, "candidates": [public row + scores]}."""
