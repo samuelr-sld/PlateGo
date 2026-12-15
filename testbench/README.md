@@ -134,6 +134,7 @@ Example (confirm, choose cooked record, enter weight):
     $env:USDA_API_KEY = "<your key from api.data.gov>"     # DEMO_KEY is shared and rate-limited
     python -m testbench.scripts.usda_import search "broccoli raw"   # find FDC IDs
     python -m testbench.scripts.usda_import import                  # caches usda_curated.json -> testbench/data/nutrition.sqlite
+    python -m testbench.scripts.usda_import import-bulk             # same, from the free USDA bulk CSVs (no API key): URLs in usda_import.BULK_URLS, unzip into testbench/data/usda_raw/
 
 Each curated FDC ID is checked against USDA's real description (`expect` in `usda_curated.json`); mismatches are skipped, never stored.
 Until the import has run, every lookup returns `unmapped`.
