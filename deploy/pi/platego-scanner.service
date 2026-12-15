@@ -1,0 +1,16 @@
+# Starts the PlateGo scanner at boot. Install: see deploy/pi/README.md
+[Unit]
+Description=PlateGo scanner (testbench) on the Tailscale address
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/PlateGo
+EnvironmentFile=/etc/platego.env
+ExecStart=/home/pi/PlateGo/deploy/pi/start-scanner.sh
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
