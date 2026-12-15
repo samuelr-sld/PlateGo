@@ -26,7 +26,7 @@ export const todayOverview = (sum) => ({
 // One short status for the header pill. Raw sync errors stay in the console; the user only sees what to expect.
 export const syncPill = ({ paired, uid, conflicts = 0, unsynced = 0, status = null } = {}) => {
   const connected = paired !== undefined ? paired : Boolean(uid);
-  if (!connected) return { tone: 'neutral', label: 'Saved on this phone' };
+  if (!connected) return null;   // not connected: nothing to report (meals are always kept on the phone)
   if (conflicts) return { tone: 'warn', label: `${conflicts} ${conflicts === 1 ? 'meal needs' : 'meals need'} your choice` };
   if (status?.state === 'error') return { tone: 'warn', label: 'Backup paused · scanner offline' };
   if (status?.state === 'syncing') return { tone: 'info', label: 'Backing up…' };
@@ -37,7 +37,7 @@ export const syncPill = ({ paired, uid, conflicts = 0, unsynced = 0, status = nu
 
 // 'unpaired' = no scanner address/token saved; 'offline' = last poll failed; 'online' = last poll succeeded.
 export const scaleIndicator = (link) => ({
-  unpaired: { tone: 'neutral', title: 'Scale not paired', body: 'Open Plates to enter your scanner address and pairing token.' },
+  unpaired: { tone: 'neutral', title: 'Scale not set up', body: 'This app build has no scanner address. You can still log meals by hand.' },
   offline: { tone: 'warn', title: 'Can’t reach your scale', body: 'Check that your scanner is on and on the same Wi-Fi. You can still log meals by hand.' },
   online: { tone: 'ok', title: 'Scale connected', body: 'Place your plate on the scale. The meal appears here to review.' },
 }[link] ?? { tone: 'neutral', title: 'Looking for your scale…', body: 'Meals you log by hand are saved right away.' });

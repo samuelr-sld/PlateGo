@@ -217,8 +217,10 @@ test('chart datasets come from the summary engine; empty buckets are null, not z
 test('preferences validation and normalization', () => {
   const ok = normalizePreferences({ goals: { calories: 2000 }, diets: ['vegan'], exclusions: [' Peanut  Butter ', 'peanut butter', ''], averageBasis: 'calendar_days' });
   assert.deepEqual(ok.errors, []);
-  assert.deepEqual(ok.value, { goals: { calories: 2000, protein: null, carbs: null, fat: null }, diets: ['vegan'], exclusions: ['peanut butter'], averageBasis: 'calendar_days' });
+  assert.deepEqual(ok.value, { goals: { calories: 2000, protein: null, carbs: null, fat: null, fiber: null }, diets: ['vegan'], exclusions: ['peanut butter'], averageBasis: 'calendar_days' });
   assert.deepEqual(normalizePreferences({}).value, DEFAULT_PREFERENCES);
+  assert.equal(normalizePreferences({ goals: { fiber: 30 } }).value.goals.fiber, 30);                 // fiber goal in grams/day
+  assert.ok(normalizePreferences({ goals: { fiber: 201 } }).errors.length);                         // above the 200 g sanity bound
   for (const bad of [
     { goals: { calories: -1 } }, { goals: { calories: 0 } }, { goals: { calories: '2000' } }, { goals: { sugar: 5 } },
     { diets: ['keto_cure'] }, { exclusions: 'nuts' }, { exclusions: ['x'.repeat(41)] }, { exclusions: Array.from({ length: 31 }, (_, i) => `f${i}`) },

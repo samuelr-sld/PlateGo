@@ -131,7 +131,7 @@ test('get_user_preferences returns only the preference document', async () => {
   const { tools, repo } = await setup();
   await repo.savePreferences(0, { goals: { fat: 70 }, diets: ['pescatarian'] });
   const r = await tools.call('get_user_preferences', {});
-  assert.deepEqual(r.data, { goals: { calories: null, protein: null, carbs: null, fat: 70 }, diets: ['pescatarian'], exclusions: [], averageBasis: 'logged_days' });
+  assert.deepEqual(r.data, { goals: { calories: null, protein: null, carbs: null, fat: 70, fiber: null }, diets: ['pescatarian'], exclusions: [], averageBasis: 'logged_days' });
 });
 
 test('invalid requests are rejected without touching data', async () => {

@@ -1,15 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, Easing, KeyboardAvoidingView, Platform,
-  SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, Animated, Easing, Image, KeyboardAvoidingView, Platform,
+  ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { createScanClient, parseScannerSettings, SCANNER_SETTINGS_KEY } from '../data/scanClient';
 import { formatPlateDiameter, validatePlateRegistration } from '../domain/plates';
-import { Backdrop, Banner, Button, EmptyState, Glass, Icon, Press, SheetHeader, useReduceMotion } from './glass';
-import { Card } from '../components/ui/card';
-import { color, MIN_TOUCH, motion, radius, space, tone, type } from './theme';
+import { Banner, Button, Card, EmptyState, Icon, Press, Screen, SheetHeader, TAB_BAR_CLEARANCE, useReduceMotion, useTabBarAutoHide } from './glass';
+import { MIN_TOUCH, motion, radius, space, type, useTheme } from './theme';
 
 const REGISTRATION_SECONDS = 120;
 
@@ -40,27 +37,71 @@ const StaggerCard = ({ index, children }) => {
   return <Animated.View style={{ opacity: anim, transform: [{ translateY }] }}>{children}</Animated.View>;
 };
 
-export default function PlatesScreen({ getClient, onClose, onSettingsChanged }) {
-  return <PlatesContent getClient={getClient} onClose={onClose} onSettingsChanged={onSettingsChanged} />;
+const PlateThumbnail = ({ source, plateName, size = 56, style }) => {
+  const { colors } = useTheme();
+  const [failed, setFailed] = useState(false);
+  const uri = source?.uri ?? null;
+
+  useEffect(() => {
+    setFailed(false);
+  }, [uri]);
+
+  const showImage = Boolean(uri && !failed);
+  return (
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={plateName ? `${plateName} plate photo` : 'Plate photo'}
+      style={[
+        {
+          width: size,
+          height: size,
+          borderRadius: size >= 100 ? radius.lg : radius.md,
+          borderCurve: 'continuous',
+          backgroundColor: colors.tone.neutral.bg,
+          borderWidth: 1,
+          borderColor: colors.border,
+          overflow: 'hidden',
+          alignItems: 'center',
+          justifyContent: 'center',
+        },
+        style,
+      ]}
+    >
+      {showImage ? (
+        <Image
+          source={source}
+          resizeMode="contain"
+          onError={() => setFailed(true)}
+          accessible={false}
+          style={{ width: '100%', height: '100%' }}
+        />
+      ) : (
+        <Icon name="plate" color={colors.tone.neutral.fg} size={Math.round(size * 0.44)} />
+      )}
+    </View>
+  );
+};
+
+export default function PlatesScreen({ getClient, onClose }) {
+  return <PlatesContent getClient={getClient} onClose={onClose} />;
 }
 
-function PlatesContent({ getClient, onClose, onSettingsChanged }) {
+function PlatesContent({ getClient, onClose }) {
   const insets = useSafeAreaInsets();
+  const onTabScroll = useTabBarAutoHide({ manage: !onClose });
+  const { colors } = useTheme();
+  const s = useMemo(() => makeStyles(colors), [colors]);
   const noMotion = useReduceMotion();
-  const [mode, setMode] = useState('list'); // 'list' | 'form' | 'waiting' | 'done' | 'failed'
+  const [mode, setMode] = useState('list'); // 'list' | 'waiting' | 'done' | 'failed'
   const [client, setClient] = useState(null);
   const [paired, setPaired] = useState(true);
-  const [showScannerSettings, setShowScannerSettings] = useState(false);
-  const [scannerDraft, setScannerDraft] = useState({ baseUrl: '', token: '' });
-  const [scannerError, setScannerError] = useState(null);
   const [plates, setPlates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
   const [name, setName] = useState('');
-  const [diameterCm, setDiameterCm] = useState('');
-  const [formHint, setFormHint] = useState(null);
   const [formErrors, setFormErrors] = useState([]);
 
   const [reg, setReg] = useState(null);
@@ -100,18 +141,10 @@ function PlatesContent({ getClient, onClose, onSettingsChanged }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        const raw = await AsyncStorage.getItem(SCANNER_SETTINGS_KEY);
-        if (!cancelled && raw) {
-          const parsed = JSON.parse(raw);
-          setScannerDraft({ baseUrl: parsed?.baseUrl ?? '', token: parsed?.token ?? '' });
-        }
-      } catch {}
       const c = await getClientRef.current().catch(() => null);
       if (cancelled) return;
       if (!c) {
         setPaired(false);
-        setShowScannerSettings(true);
         setLoading(false);
         return;
       }
@@ -127,26 +160,14 @@ function PlatesContent({ getClient, onClose, onSettingsChanged }) {
     };
   }, [loadPlates]);
 
-  const saveScannerSettings = async () => {
-    const valid = parseScannerSettings(scannerDraft);
-    if (!valid) {
-      setScannerError('Enter an address like http://192.168.1.20:8000 and the scanner pairing token.');
-      return;
-    }
-    setScannerError(null);
-    try {
-      await AsyncStorage.setItem(SCANNER_SETTINGS_KEY, JSON.stringify(valid));
-      setScannerDraft(valid);
-      onSettingsChanged?.(valid);
-      setPaired(true);
-      setShowScannerSettings(false);
-      const nextClient = createScanClient(valid);
-      setClient(nextClient);
-      clientRef.current = nextClient;
-      await loadPlates(nextClient);
-    } catch (e) {
-      setScannerError(`Could not save settings: ${e.message}`);
-    }
+  const retryConnect = async () => {
+    setLoading(true);
+    const c = await getClientRef.current().catch(() => null);
+    if (!c) { setLoading(false); return; }
+    setPaired(true);
+    setClient(c);
+    clientRef.current = c;
+    await loadPlates(c);
   };
 
   // Poll registration status while waiting or processing on the scale.
@@ -159,6 +180,9 @@ function PlatesContent({ getClient, onClose, onSettingsChanged }) {
         if (stopped || !next) return;
         setReg(next);
         if (next.status === 'done' && next.plate) {
+          setName('');
+          setFormErrors([]);
+          setError(null);
           setMode('done');
           triggerPulse();
         } else if (next.status === 'expired' || next.status === 'error') {
@@ -180,26 +204,17 @@ function PlatesContent({ getClient, onClose, onSettingsChanged }) {
     };
   }, [client, mode, triggerPulse]);
 
-  const openForm = (prefillName = '', prefillDiameter = '', hint = null) => {
-    setName(prefillName);
-    setDiameterCm(prefillDiameter);
-    setFormHint(hint);
-    setFormErrors([]);
-    setError(null);
-    setMode('form');
-  };
-
   const startRegistration = async () => {
-    const check = validatePlateRegistration({ name, diameterCm });
-    setFormErrors(check.errors);
-    if (check.errors.length || !client) return;
+    if (!client || busy) return;
     setBusy(true);
     setError(null);
+    setFormErrors([]);
     try {
-      const started = await client.startPlateRegistration(check.value);
+      const started = await client.startPlateRegistration();
       startedAtRef.current = Date.now();
       setSecondsLeft(REGISTRATION_SECONDS);
       setReg(started);
+      setName('');
       setMode('waiting');
     } catch (e) {
       setError(e.message);
@@ -238,9 +253,13 @@ function PlatesContent({ getClient, onClose, onSettingsChanged }) {
     setError(null);
     try {
       await client.deletePlate(saved.id);
-      const dCm = saved.diameter_mm == null ? '' : String(Math.round(saved.diameter_mm) / 10);
-      setReg(null);
-      openForm(saved.name, dCm, 'Remove the plate from the scale first, then tap Start registration.');
+      setName('');
+      setFormErrors([]);
+      const started = await client.startPlateRegistration();
+      startedAtRef.current = Date.now();
+      setSecondsLeft(REGISTRATION_SECONDS);
+      setReg(started);
+      setMode('waiting');
     } catch (e) {
       setError(e.message);
     } finally {
@@ -253,86 +272,59 @@ function PlatesContent({ getClient, onClose, onSettingsChanged }) {
     if (!saved) return;
     await handleDeleteSaved(saved.id);
     setReg(null);
+    setName('');
+    setFormErrors([]);
     setMode('list');
     await loadPlates();
   };
 
-  const finishDone = async () => {
-    setReg(null);
-    setMode('list');
-    await loadPlates();
+  const handleSaveDone = async () => {
+    const saved = reg?.plate;
+    if (!saved || !client) return;
+    const check = validatePlateRegistration({ name });
+    setFormErrors(check.errors);
+    if (check.errors.length) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await client.renamePlate(saved.id, check.value.name);
+      setReg(null);
+      setName('');
+      setFormErrors([]);
+      setMode('list');
+      await loadPlates();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <Backdrop>
-      <SafeAreaView style={{ flex: 1 }}>
+    <Screen edges={onClose ? ['top', 'bottom'] : ['top']}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <ScrollView
+          <ScrollView onScroll={onClose ? undefined : onTabScroll} scrollEventThrottle={16}
             contentContainerStyle={{
               padding: space.lg,
-              paddingBottom: Math.max(insets.bottom, space.xl),
+              paddingBottom: onClose ? Math.max(insets.bottom, space.xl) : TAB_BAR_CLEARANCE + insets.bottom,
             }}
             keyboardShouldPersistTaps="handled"
           >
-          <SheetHeader
-            title={mode === 'form' || mode === 'waiting' || mode === 'done' || mode === 'failed' ? 'Register a plate' : 'Saved plates'}
-            onClose={onClose}
-          />
-
-          {mode === 'list' && paired && (
-            <View style={{ marginBottom: space.md, alignItems: 'flex-end' }}>
-              <Press
-                onPress={() => { setScannerError(null); setShowScannerSettings((v) => !v); }}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: showScannerSettings }}
-                hitSlop={8}
-                style={s.settingsToggle}
-              >
-                <Icon name="sliders" color={color.emerald} size={16} />
-                <Text style={[type.footnote, { color: color.emerald, fontWeight: '700' }]}>
-                  {showScannerSettings ? 'Hide scanner settings' : 'Scanner settings'}
-                </Text>
-              </Press>
-            </View>
+          {onClose ? (
+            <SheetHeader title={mode === 'list' ? 'Saved plates' : 'Register a plate'} onClose={onClose} />
+          ) : (
+            <Text style={[type.title, { color: colors.text, marginBottom: space.md }]} accessibilityRole="header">
+              {mode === 'list' ? 'Plates' : 'Register a plate'}
+            </Text>
           )}
 
-          {(!paired || showScannerSettings) && (
-            <Glass style={{ marginBottom: space.md }}>
-              <View style={{ gap: space.sm }}>
-                <Text style={[type.headline, { color: color.ink }]}>Scanner connection</Text>
-                <TextInput
-                  style={s.input}
-                  value={scannerDraft.baseUrl}
-                  onChangeText={(v) => setScannerDraft((d) => ({ ...d, baseUrl: v }))}
-                  placeholder="http://192.168.1.20:8000"
-                  placeholderTextColor={color.inkFaint}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  accessibilityLabel="Scanner address"
-                />
-                <TextInput
-                  style={s.input}
-                  value={scannerDraft.token}
-                  onChangeText={(v) => setScannerDraft((d) => ({ ...d, token: v }))}
-                  placeholder="Scanner pairing token"
-                  placeholderTextColor={color.inkFaint}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  secureTextEntry
-                  accessibilityLabel="Scanner pairing token"
-                />
-                <Text style={[type.caption, { color: color.inkMuted }]}>
-                  Run &quot;python -m testbench&quot; on the scanner; it prints both values. Used for plate scans, saved plates, and meal backup.
-                </Text>
-                {scannerError && (
-                  <Text style={[type.footnote, { color: color.danger }]} accessibilityRole="alert">
-                    {scannerError}
-                  </Text>
-                )}
-                <Button label="Save & connect" onPress={saveScannerSettings} />
-              </View>
-            </Glass>
+          {!paired && (
+            <Banner
+              tone="danger"
+              title="Can't reach PlateGo"
+              body="Make sure the laptop is on and Tailscale is connected on both devices."
+              action={{ label: 'Retry', onPress: retryConnect }}
+            />
           )}
 
           {error && (
@@ -347,17 +339,17 @@ function PlatesContent({ getClient, onClose, onSettingsChanged }) {
           {mode === 'list' && paired && (
             <View style={{ gap: space.md }}>
               {loading ? (
-                <Glass>
+                <Card>
                   <View style={s.centerRow}>
-                    <ActivityIndicator color={color.emerald} />
-                    <Text style={[type.body, { color: color.inkMuted }]}>Loading saved plates…</Text>
+                    <ActivityIndicator color={colors.accentText} />
+                    <Text style={[type.body, { color: colors.textSubtle }]}>Loading saved plates…</Text>
                   </View>
-                </Glass>
+                </Card>
               ) : plates.length === 0 ? (
                 <EmptyState
                   title="No saved plates"
                   body="Register an empty plate once so scans subtract its exact weight and measure food area in cm²."
-                  action={{ label: 'Register a plate', onPress: () => openForm() }}
+                  action={{ label: busy ? 'Starting…' : 'Register a plate', onPress: startRegistration }}
                 />
               ) : (
                 <>
@@ -365,11 +357,16 @@ function PlatesContent({ getClient, onClose, onSettingsChanged }) {
                     const diam = formatPlateDiameter(p.diameter_mm);
                     return (
                       <StaggerCard key={p.id} index={i}>
-                        <Glass>
+                        <Card>
                           <View style={s.plateRow}>
+                            <PlateThumbnail
+                              source={client?.plateImageSource?.(p.image_url) ?? null}
+                              plateName={p.name}
+                              size={56}
+                            />
                             <View style={{ flex: 1, gap: 2 }}>
-                              <Text style={[type.headline, { color: color.ink }]}>{p.name}</Text>
-                              <Text style={[type.footnote, { color: color.inkMuted, fontVariant: ['tabular-nums'] }]}>
+                              <Text style={[type.headline, { color: colors.text }]}>{p.name}</Text>
+                              <Text style={[type.footnote, { color: colors.textSubtle, fontVariant: ['tabular-nums'] }]}>
                                 {p.weight_g} g{diam ? ` · ${diam} diameter` : ''}
                               </Text>
                             </View>
@@ -381,17 +378,17 @@ function PlatesContent({ getClient, onClose, onSettingsChanged }) {
                               accessibilityState={{ disabled: busy }}
                               style={s.iconBtn}
                             >
-                              <Icon name="trash" color={color.danger} size={20} />
+                              <Icon name="trash" color={colors.status.error} size={20} />
                             </Press>
                           </View>
-                        </Glass>
+                        </Card>
                       </StaggerCard>
                     );
                   })}
                   <Button
-                    label="Register a plate"
+                    label={busy ? 'Starting…' : 'Register a plate'}
                     icon="plate"
-                    onPress={() => openForm()}
+                    onPress={startRegistration}
                     disabled={busy}
                     style={{ marginTop: space.xs }}
                   />
@@ -400,70 +397,20 @@ function PlatesContent({ getClient, onClose, onSettingsChanged }) {
             </View>
           )}
 
-          {mode === 'form' && (
-            <Card variant="outline" size="md" className="gap-3">
-              {formHint && <Text style={[type.footnote, { color: color.warn }]}>{formHint}</Text>}
-              <View style={{ gap: space.xs }}>
-                <Text style={[type.footnote, { color: color.ink, fontWeight: '600' }]}>Plate name</Text>
-                <TextInput
-                  style={s.input}
-                  value={name}
-                  onChangeText={setName}
-                  placeholder="e.g. White dinner plate"
-                  placeholderTextColor={color.inkFaint}
-                  maxLength={60}
-                  accessibilityLabel="Plate name"
-                />
-              </View>
-              <View style={{ gap: space.xs }}>
-                <Text style={[type.footnote, { color: color.ink, fontWeight: '600' }]}>Diameter in cm (optional)</Text>
-                <TextInput
-                  style={s.input}
-                  value={diameterCm}
-                  onChangeText={setDiameterCm}
-                  placeholder="e.g. 26"
-                  placeholderTextColor={color.inkFaint}
-                  keyboardType="decimal-pad"
-                  accessibilityLabel="Plate diameter in centimeters"
-                />
-                <Text style={[type.caption, { color: color.inkMuted }]}>
-                  Used to show food coverage in cm² on scan charts.
-                </Text>
-              </View>
-              {formErrors.map((msg) => (
-                <Text key={msg} style={[type.footnote, { color: color.danger }]} accessibilityRole="alert">
-                  {msg}
-                </Text>
-              ))}
-              <Button
-                label={busy ? 'Starting…' : 'Start registration'}
-                icon="plate"
-                onPress={startRegistration}
-                disabled={busy}
-              />
-              <Button
-                variant="ghost"
-                label="Back to plates"
-                onPress={() => { setMode('list'); setError(null); }}
-                disabled={busy}
-              />
-            </Card>
-          )}
-
           {mode === 'waiting' && (
-            <Glass variant="hero">
+            <Card variant="hero">
               <View style={{ gap: space.md, alignItems: 'center' }}>
-                <ActivityIndicator size="large" color={color.emerald} />
-                <Text style={[type.title, { color: color.ink, textAlign: 'center' }]}>
+                <ActivityIndicator size="large" color={colors.accentText} />
+                <Text style={[type.title, { color: colors.text, textAlign: 'center' }]}>
                   {reg?.status === 'processing' ? 'Measuring plate…' : 'Place the empty plate'}
                 </Text>
-                <Text style={[type.body, { color: color.inkMuted, textAlign: 'center' }]}>
+                <Text style={[type.body, { color: colors.textSubtle, textAlign: 'center' }]}>
                   {reg?.status === 'processing'
                     ? `${reg.weight_g != null ? `${reg.weight_g} g detected. ` : ''}Saving plate profile…`
                     : 'Set the empty plate flat on the scale under the camera.'}
                 </Text>
                 {reg?.status !== 'processing' && (
-                  <Text style={[type.number, { color: color.emerald, fontVariant: ['tabular-nums'] }]}>
+                  <Text style={[type.number, { color: colors.accentText, fontVariant: ['tabular-nums'] }]}>
                     {secondsLeft} s remaining
                   </Text>
                 )}
@@ -477,33 +424,56 @@ function PlatesContent({ getClient, onClose, onSettingsChanged }) {
                   />
                 )}
               </View>
-            </Glass>
+            </Card>
           )}
 
           {mode === 'done' && reg?.plate && (
             <Animated.View style={{ transform: [{ scale: pulse }] }}>
-              <Glass variant="hero">
+              <Card variant="hero">
                 <View style={{ gap: space.md, alignItems: 'center' }}>
-                  <View style={s.doneBadge}>
-                    <Icon name="check" color={color.ok} size={24} />
+                  <View style={s.doneThumbWrap}>
+                    <PlateThumbnail
+                      source={client?.plateImageSource?.(reg.plate.image_url) ?? null}
+                      plateName={name.trim() || reg.plate.name}
+                      size={128}
+                    />
+                    <View style={s.doneBadge}>
+                      <Icon name="check" color={colors.status.success} size={18} />
+                    </View>
                   </View>
-                  <Text style={[type.headline, { color: color.ink, textAlign: 'center' }]}>{reg.plate.name}</Text>
-                  <Text style={[type.display, { color: color.ink, fontVariant: ['tabular-nums'] }]}>
+                  <Text style={[type.display, { color: colors.text, fontVariant: ['tabular-nums'] }]}>
                     {reg.plate.weight_g} g
                   </Text>
                   {formatPlateDiameter(reg.plate.diameter_mm) && (
-                    <Text style={[type.footnote, { color: color.inkMuted, fontVariant: ['tabular-nums'] }]}>
+                    <Text style={[type.footnote, { color: colors.textSubtle, fontVariant: ['tabular-nums'] }]}>
                       {formatPlateDiameter(reg.plate.diameter_mm)} diameter
                     </Text>
                   )}
-                  <Text style={[type.footnote, { color: color.inkMuted, textAlign: 'center' }]}>
+                  <Text style={[type.footnote, { color: colors.textSubtle, textAlign: 'center' }]}>
                     Verify the saved weight. If the plate was bumped or not empty, redo or delete it.
                   </Text>
-                  <Button label="Done" icon="check" onPress={finishDone} disabled={busy} style={{ alignSelf: 'stretch' }} />
+                  <View style={{ gap: space.xs, alignSelf: 'stretch' }}>
+                    <Text style={[type.footnote, { color: colors.text, fontWeight: '600' }]}>Plate name</Text>
+                    <TextInput
+                      style={s.input}
+                      value={name}
+                      onChangeText={(v) => { setName(v); if (formErrors.length) setFormErrors([]); }}
+                      placeholder="e.g. White dinner plate"
+                      placeholderTextColor={colors.textSecondary}
+                      maxLength={60}
+                      accessibilityLabel="Plate name"
+                    />
+                    {formErrors.map((msg) => (
+                      <Text key={msg} style={[type.footnote, { color: colors.status.error }]} accessibilityRole="alert">
+                        {msg}
+                      </Text>
+                    ))}
+                  </View>
+                  <Button label={busy ? 'Saving…' : 'Save'} icon="check" onPress={handleSaveDone} disabled={busy} style={{ alignSelf: 'stretch' }} />
                   <Button variant="secondary" label="Redo" icon="refresh" onPress={handleRedoDone} disabled={busy} style={{ alignSelf: 'stretch' }} />
                   <Button variant="danger" label="Delete plate" icon="trash" onPress={handleDeleteDone} disabled={busy} style={{ alignSelf: 'stretch' }} />
                 </View>
-              </Glass>
+              </Card>
             </Animated.View>
           )}
 
@@ -516,47 +486,43 @@ function PlatesContent({ getClient, onClose, onSettingsChanged }) {
                   ? 'No empty plate was placed within 2 minutes. No plate was saved.'
                   : (reg?.error?.message || 'Could not capture the plate. Center it on the scale and try again.')}
               />
-              <Button label="Try again" icon="refresh" onPress={() => openForm(name, diameterCm)} />
+              <Button label={busy ? 'Starting…' : 'Try again'} icon="refresh" onPress={startRegistration} disabled={busy} />
               <Button variant="ghost" label="Back to plates" onPress={() => { setReg(null); setMode('list'); loadPlates(); }} />
             </View>
           )}
         </ScrollView>
         </KeyboardAvoidingView>
-      </SafeAreaView>
-    </Backdrop>
+    </Screen>
   );
 }
 
-const s = StyleSheet.create({
+const makeStyles = (colors) => StyleSheet.create({
   centerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.md, paddingVertical: space.md },
   plateRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  iconBtn: { width: MIN_TOUCH, height: MIN_TOUCH, borderRadius: MIN_TOUCH / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: tone.danger.bg },
+  iconBtn: { width: MIN_TOUCH, height: MIN_TOUCH, borderRadius: MIN_TOUCH / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tone.danger.bg },
   input: {
     minHeight: MIN_TOUCH,
     borderWidth: 1,
-    borderColor: color.track,
+    borderColor: colors.track,
     borderRadius: radius.md,
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: colors.elevated,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     ...type.body,
-    color: color.ink,
+    color: colors.text,
   },
+  doneThumbWrap: { position: 'relative' },
   doneBadge: {
-    width: MIN_TOUCH,
-    height: MIN_TOUCH,
-    borderRadius: MIN_TOUCH / 2,
-    backgroundColor: tone.ok.bg,
+    position: 'absolute',
+    right: -6,
+    bottom: -6,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: colors.surface,
+    backgroundColor: colors.tone.ok.bg,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  settingsToggle: {
-    minHeight: MIN_TOUCH,
-    paddingHorizontal: space.md,
-    borderRadius: radius.md,
-    backgroundColor: tone.ok.bg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
   },
 });

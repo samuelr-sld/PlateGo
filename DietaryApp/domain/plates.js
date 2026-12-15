@@ -1,23 +1,12 @@
 // Saved plates & scan area presentation helpers (pure, no React, no network).
-// Plate dimensions are stored in mm by testbench (`diameter_mm`), entered by users in cm (`diameterCm`).
+// Plate dimensions are stored in mm by testbench (`diameter_mm`) and measured automatically.
 
-export const validatePlateRegistration = ({ name, diameterCm } = {}) => {
+export const validatePlateRegistration = ({ name } = {}) => {
   const errors = [];
   const trimmed = String(name ?? '').trim();
   if (!trimmed) errors.push('Enter a name for this plate.');
   else if (trimmed.length > 60) errors.push('Plate name must be at most 60 characters.');
-
-  let diameter_mm = null;
-  const rawD = diameterCm == null ? '' : String(diameterCm).trim();
-  if (rawD !== '') {
-    const cm = Number(rawD.replace(',', '.'));
-    if (!Number.isFinite(cm) || cm <= 0 || cm > 60) {
-      errors.push('Diameter must be between 0 and 60 cm (or leave blank).');
-    } else {
-      diameter_mm = Math.round(cm * 100) / 10;
-    }
-  }
-  return { errors, value: errors.length ? null : { name: trimmed, diameter_mm } };
+  return { errors, value: errors.length ? null : { name: trimmed } };
 };
 
 export const needsPlateChoice = (scan) =>

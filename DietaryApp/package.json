@@ -7,7 +7,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "test": "node --test domain/domain.test.mjs domain/mealForm.test.mjs domain/analytics.test.mjs domain/nutritionTools.test.mjs data/repository.test.mjs ai/assistant.test.mjs domain/scan.test.mjs domain/homeView.test.mjs domain/plates.test.mjs ui/uiGuards.test.mjs data/sync.test.mjs domain/micronutrients.test.mjs"
+    "test": "node --test domain/domain.test.mjs domain/mealForm.test.mjs domain/analytics.test.mjs domain/nutritionTools.test.mjs data/repository.test.mjs ai/assistant.test.mjs domain/scan.test.mjs domain/homeView.test.mjs domain/plates.test.mjs ui/uiGuards.test.mjs data/sync.test.mjs domain/micronutrients.test.mjs domain/screenViews.test.mjs"
   },
   "dependencies": {
     "@gluestack-ui/nativewind-utils": "^1.0.28",

@@ -35,8 +35,8 @@ test('empty day has zero meals and no totals', () => {
 });
 
 test('syncPill never shows raw errors and prioritises conflicts', () => {
-  assert.equal(syncPill({ paired: false }).label, 'Saved on this phone');
-  assert.equal(syncPill({ uid: null }).label, 'Saved on this phone');
+  assert.equal(syncPill({ paired: false }), null);
+  assert.equal(syncPill({ uid: null }), null);
   assert.equal(syncPill({ paired: true, conflicts: 2, status: { state: 'error', error: 'boom' } }).label, '2 meals need your choice');
   assert.equal(syncPill({ paired: true, conflicts: 1 }).label, '1 meal needs your choice');
   const err = syncPill({ paired: true, conflicts: 0, status: { state: 'error', error: 'http_503' } });
@@ -49,7 +49,7 @@ test('syncPill never shows raw errors and prioritises conflicts', () => {
 test('scaleIndicator maps every link state and defaults to checking', () => {
   assert.equal(scaleIndicator('online').tone, 'ok');
   assert.equal(scaleIndicator('offline').tone, 'warn');
-  assert.equal(scaleIndicator('unpaired').title, 'Scale not paired');
+  assert.equal(scaleIndicator('unpaired').title, 'Scale not set up');
   assert.equal(scaleIndicator(undefined).title, 'Looking for your scale…');
 });
 

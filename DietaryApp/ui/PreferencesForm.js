@@ -1,147 +1,192 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, TextInput, ScrollView, SafeAreaView, KeyboardAvoidingView, Platform } from 'react-native';
-import { NUTRIENTS } from '../domain/meal';
-import { DIETS } from '../domain/preferences';
+import { StyleSheet, Text, View, TextInput, ScrollView, KeyboardAvoidingView, Platform, LayoutAnimation, UIManager } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DIETS, GOAL_KEYS } from '../domain/preferences';
 import { RevisionConflictError } from '../data/mealRepository';
-import { Backdrop, Button, Chip, Glass, SheetHeader } from './glass';
-import { color, MIN_TOUCH, radius, space, type } from './theme';
+import { Button, Card, Chip, Icon, Press, Screen, SheetHeader, TAB_BAR_CLEARANCE, useReduceMotion, useTabBarAutoHide } from './glass';
+import { MIN_TOUCH, radius, space, type, useTheme } from './theme';
 
-const GOAL_FIELDS = { calories: 'Calories (kcal)', protein: 'Protein (g)', carbs: 'Carbs (g)', fat: 'Fat (g)' };
+const GOAL_FIELDS = { calories: 'Calories (kcal)', protein: 'Protein (g)', carbs: 'Carbs (g)', fat: 'Fat (g)', fiber: 'Fiber (g)' };
+const APPEARANCE = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
+if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true);
 const label = (x) => x.replace('_', '-').replace(/^./, (c) => c.toUpperCase());
 
-// Edits the identity's goals and dietary preferences. Validation lives in domain/preferences.js
+// Profile tab (no onClose) or the old goals sheet (onClose). Validation lives in domain/preferences.js
 // (the repository rejects invalid documents); this form only maps text fields to that document.
 export default function PreferencesForm({ repo, prefs, onClose }) {
-  const [goals, setGoals] = useState(() => Object.fromEntries(NUTRIENTS.map((n) => [n, prefs.goals[n] == null ? '' : String(prefs.goals[n])])));
+  const insets = useSafeAreaInsets();
+  const onTabScroll = useTabBarAutoHide({ manage: !onClose });
+  const { colors, mode, setMode } = useTheme();
+  const [goals, setGoals] = useState(() => Object.fromEntries(GOAL_KEYS.map((n) => [n, prefs.goals[n] == null ? '' : String(prefs.goals[n])])));
   const [diets, setDiets] = useState(prefs.diets);
   const [exclusions, setExclusions] = useState(prefs.exclusions.join(', '));
   const [averageBasis, setAverageBasis] = useState(prefs.averageBasis);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const noMotion = useReduceMotion();
+  const toggleMore = () => {
+    if (!noMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setMoreOpen((o) => !o);
+  };
 
   const save = async () => {
     setSaving(true);
     setError(null);
     try {
       await repo.savePreferences(prefs.rev, {
-        goals: Object.fromEntries(NUTRIENTS.map((n) => [n, goals[n].trim() === '' ? null : Number(goals[n].trim().replace(',', '.'))])),
+        goals: Object.fromEntries(GOAL_KEYS.map((n) => [n, goals[n].trim() === '' ? null : Number(goals[n].trim().replace(',', '.'))])),
         diets,
         exclusions: exclusions.split(','),
         averageBasis,
       });
-      onClose();
+      if (onClose) onClose();
+      else setSaving(false); // tab mode: the parent re-keys this form with the new revision
     } catch (e) {
       setSaving(false);
       setError(e instanceof RevisionConflictError
-        ? 'Your preferences changed meanwhile. Close and reopen to edit the latest version.'
+        ? 'Your preferences changed meanwhile. Reopen this page to edit the latest version.'
         : e.message.replace(/^Invalid preferences: /, ''));
     }
   };
 
+  const muted = { color: colors.textSubtle };
+  const input = [s.input, { borderColor: colors.border, backgroundColor: colors.elevated, color: colors.text }];
+
   return (
-    <Backdrop>
-      <SafeAreaView style={{ flex: 1 }}>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }} keyboardShouldPersistTaps="handled">
-            <SheetHeader title="Goals & preferences" closeLabel="Cancel" onClose={onClose} />
-            <Text style={[type.footnote, { color: color.inkMuted }]}>
-              Saved on this device only (not synced yet). Goals are your own daily targets, not medical advice.
-            </Text>
+    <Screen edges={onClose ? ['top', 'bottom'] : ['top']}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView onScroll={onClose ? undefined : onTabScroll} scrollEventThrottle={16} contentContainerStyle={[s.content, !onClose && { paddingBottom: TAB_BAR_CLEARANCE + insets.bottom }]} keyboardShouldPersistTaps="handled">
+          {onClose
+            ? <SheetHeader title="Goals & preferences" closeLabel="Cancel" onClose={onClose} />
+            : <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">Profile</Text>}
+          <Text style={[type.footnote, muted]}>
+            Saved on this phone. Goals are your own daily targets, not medical advice.
+          </Text>
 
-            <Glass>
-              <View style={{ gap: space.sm }}>
-                <Text style={[type.headline, { color: color.ink }]}>
-                  Daily goals <Text style={[type.footnote, { color: color.inkMuted }]}>(leave blank for no goal)</Text>
-                </Text>
-                {NUTRIENTS.map((n) => (
-                  <View key={n} style={s.goalRow}>
-                    <Text style={[type.footnote, { flex: 1, color: color.ink }]}>{GOAL_FIELDS[n]}</Text>
-                    <TextInput
-                      style={s.input}
-                      value={goals[n]}
-                      onChangeText={(v) => setGoals((g) => ({ ...g, [n]: v }))}
-                      keyboardType="decimal-pad"
-                      placeholder="none"
-                      placeholderTextColor={color.inkFaint}
-                      accessibilityLabel={`${GOAL_FIELDS[n]} daily goal`}
-                    />
-                  </View>
-                ))}
-              </View>
-            </Glass>
-
-            <Glass>
-              <View style={{ gap: space.sm }}>
-                <Text style={[type.headline, { color: color.ink }]}>Dietary preferences</Text>
+          {!onClose && (
+            <Card>
+              <View style={s.gap}>
+                <Text style={[type.headline, { color: colors.text }]}>Appearance</Text>
                 <View style={s.row}>
-                  {DIETS.map((d) => (
-                    <Chip
-                      key={d}
-                      selected={diets.includes(d)}
-                      label={label(d)}
-                      onPress={() => setDiets((x) => (x.includes(d) ? x.filter((y) => y !== d) : [...x, d]))}
-                    />
+                  {APPEARANCE.map(([key, text]) => (
+                    <Chip key={key} label={text} selected={mode === key} onPress={() => setMode(key)} />
                   ))}
                 </View>
-                <Text style={[type.caption, { color: color.inkMuted }]}>
-                  Stored as you state them. Meals are not checked against a diet, because ingredients are not recorded.
-                </Text>
               </View>
-            </Glass>
+            </Card>
+          )}
 
-            <Glass>
-              <View style={{ gap: space.sm }}>
-                <Text style={[type.headline, { color: color.ink }]}>
-                  Foods to flag <Text style={[type.footnote, { color: color.inkMuted }]}>(comma-separated)</Text>
-                </Text>
-                <TextInput
-                  style={[s.input, { flex: 0 }]}
-                  value={exclusions}
-                  onChangeText={setExclusions}
-                  placeholder="e.g. peanut, shrimp"
-                  placeholderTextColor={color.inkFaint}
-                  autoCapitalize="none"
-                  accessibilityLabel="Foods to flag, comma separated"
-                />
-                <Text style={[type.caption, { color: color.inkMuted }]}>
-                  Insights point out meals whose food names contain these words.
-                </Text>
+          <Card>
+            <View style={s.gap}>
+              <Text style={[type.headline, { color: colors.text }]}>
+                Daily goals <Text style={[type.footnote, muted]}>(leave blank for no goal)</Text>
+              </Text>
+              {GOAL_KEYS.map((n) => (
+                <View key={n} style={s.goalRow}>
+                  <Text style={[type.footnote, { flex: 1, color: colors.text }]}>{GOAL_FIELDS[n]}</Text>
+                  <TextInput
+                    style={input}
+                    value={goals[n]}
+                    onChangeText={(v) => setGoals((g) => ({ ...g, [n]: v }))}
+                    keyboardType="decimal-pad"
+                    placeholder="none"
+                    placeholderTextColor={colors.textSecondary}
+                    accessibilityLabel={`${GOAL_FIELDS[n]} daily goal`}
+                  />
+                </View>
+              ))}
+            </View>
+          </Card>
+
+          <Card>
+            <Press
+              onPress={toggleMore}
+              style={s.disclosure}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: moreOpen }}
+              accessibilityLabel="More preferences: diet, foods to flag, averages"
+            >
+              <Text style={[type.headline, { flex: 1, color: colors.text }]}>More preferences</Text>
+              <View style={{ transform: [{ rotate: moreOpen ? '180deg' : '0deg' }] }}>
+                <Icon name="chevronDown" color={colors.textSubtle} size={20} />
               </View>
-            </Glass>
-
-            <Glass>
-              <View style={{ gap: space.sm }}>
-                <Text style={[type.headline, { color: color.ink }]}>Daily averages divide by</Text>
-                <View style={s.row}>
-                  <Chip selected={averageBasis === 'logged_days'} label="Days with meals logged" onPress={() => setAverageBasis('logged_days')} />
-                  <Chip selected={averageBasis === 'calendar_days'} label="Every calendar day" onPress={() => setAverageBasis('calendar_days')} />
+            </Press>
+            {moreOpen && (
+              <View style={[s.gap, { gap: space.lg, marginTop: space.md }]}>
+              <View style={s.gap}>
+                <View style={s.gap}>
+                  <Text style={[type.headline, { color: colors.text }]}>Dietary preferences</Text>
+                  <View style={s.row}>
+                    {DIETS.map((d) => (
+                      <Chip
+                        key={d}
+                        selected={diets.includes(d)}
+                        label={label(d)}
+                        onPress={() => setDiets((x) => (x.includes(d) ? x.filter((y) => y !== d) : [...x, d]))}
+                      />
+                    ))}
+                  </View>
+                  <Text style={[type.caption, muted]}>
+                    Stored as you state them. Meals are not checked against a diet, because ingredients are not recorded.
+                  </Text>
                 </View>
               </View>
-            </Glass>
+    
+              <View style={s.gap}>
+                <View style={s.gap}>
+                  <Text style={[type.headline, { color: colors.text }]}>
+                    Foods to flag <Text style={[type.footnote, muted]}>(comma-separated)</Text>
+                  </Text>
+                  <TextInput
+                    style={[input, { flex: 0 }]}
+                    value={exclusions}
+                    onChangeText={setExclusions}
+                    placeholder="e.g. peanut, shrimp"
+                    placeholderTextColor={colors.textSecondary}
+                    autoCapitalize="none"
+                    accessibilityLabel="Foods to flag, comma separated"
+                  />
+                  <Text style={[type.caption, muted]}>Insights point out meals whose food names contain these words.</Text>
+                </View>
+              </View>
+    
+              <View style={s.gap}>
+                <View style={s.gap}>
+                  <Text style={[type.headline, { color: colors.text }]}>Daily averages divide by</Text>
+                  <View style={s.row}>
+                    <Chip selected={averageBasis === 'logged_days'} label="Days with meals logged" onPress={() => setAverageBasis('logged_days')} />
+                    <Chip selected={averageBasis === 'calendar_days'} label="Every calendar day" onPress={() => setAverageBasis('calendar_days')} />
+                  </View>
+                </View>
+              </View>
+    
+                  </View>
+            )}
+          </Card>
 
-            {error && <Text style={[type.footnote, { color: color.danger }]} accessibilityRole="alert">{error}</Text>}
-            <Button label="Save" onPress={save} disabled={saving} style={{ marginBottom: space.lg }} />
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </Backdrop>
+          {error && <Text style={[type.footnote, { color: colors.status.error }]} accessibilityRole="alert">{error}</Text>}
+          <Button label={saving ? 'Saving…' : 'Save goals & preferences'} onPress={save} disabled={saving} style={{ marginBottom: space.lg }} />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Screen>
   );
 }
 
 const s = StyleSheet.create({
+  content: { padding: space.lg, gap: space.md },
+  gap: { gap: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  disclosure: { flexDirection: 'row', alignItems: 'center', minHeight: MIN_TOUCH },
   goalRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   input: {
     flex: 1,
     minHeight: MIN_TOUCH,
     borderWidth: 1,
-    borderColor: color.track,
     borderRadius: radius.md,
-    backgroundColor: 'rgba(255,255,255,0.85)',
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     ...type.body,
-    color: color.ink,
     fontVariant: ['tabular-nums'],
   },
 });

@@ -3,20 +3,14 @@ import assert from 'node:assert/strict';
 import {
   validatePlateRegistration, needsPlateChoice, platePickerOptions, formatPlateDiameter, normalizePlateArea,
 } from './plates.js';
-import { createScanClient } from '../data/scanClient.js';
+import { createScanClient, plateImageSource } from '../data/scanClient.js';
 
-test('validatePlateRegistration trims name, parses optional cm diameter to mm, and rejects bad inputs', () => {
-  assert.deepEqual(validatePlateRegistration({ name: '  White dinner plate  ', diameterCm: '' }), {
-    errors: [], value: { name: 'White dinner plate', diameter_mm: null },
+test('validatePlateRegistration trims plate name and rejects blank or overlong names', () => {
+  assert.deepEqual(validatePlateRegistration({ name: '  White dinner plate  ' }), {
+    errors: [], value: { name: 'White dinner plate' },
   });
-  assert.deepEqual(validatePlateRegistration({ name: 'Bowl', diameterCm: '18,5' }), {
-    errors: [], value: { name: 'Bowl', diameter_mm: 185 },
-  });
-  assert.equal(validatePlateRegistration({ name: '   ', diameterCm: '' }).errors.length, 1);
-  assert.equal(validatePlateRegistration({ name: 'x'.repeat(61), diameterCm: '' }).errors.length, 1);
-  assert.equal(validatePlateRegistration({ name: 'Bowl', diameterCm: '0' }).errors.length, 1);
-  assert.equal(validatePlateRegistration({ name: 'Bowl', diameterCm: '65' }).errors.length, 1);
-  assert.equal(validatePlateRegistration({ name: 'Bowl', diameterCm: 'abc' }).errors.length, 1);
+  assert.equal(validatePlateRegistration({ name: '   ' }).errors.length, 1);
+  assert.equal(validatePlateRegistration({ name: 'x'.repeat(61) }).errors.length, 1);
   assert.equal(formatPlateDiameter(null), null);
   assert.equal(formatPlateDiameter(260), '26 cm');
   assert.equal(formatPlateDiameter(185), '18.5 cm');
@@ -75,6 +69,9 @@ test('createScanClient plate methods call expected endpoints and surface server 
       if (url.endsWith('/api/plates') && (!init.method || init.method === 'GET')) {
         return { ok: true, json: async () => ({ plates: [{ id: 'p1', name: 'Plate', weight_g: 300 }] }) };
       }
+      if (url.endsWith('/api/plates/p1') && init.method === 'PATCH') {
+        return { ok: true, json: async () => ({ id: 'p1', name: JSON.parse(init.body).name, weight_g: 300 }) };
+      }
       if (url.endsWith('/api/plates/p1') && init.method === 'DELETE') {
         return { ok: true, json: async () => ({ deleted: 'p1' }) };
       }
@@ -89,19 +86,54 @@ test('createScanClient plate methods call expected endpoints and surface server 
   });
 
   assert.equal((await client.listPlates())[0].id, 'p1');
+  assert.deepEqual(await client.renamePlate('p1', 'White plate'), { id: 'p1', name: 'White plate', weight_g: 300 });
   assert.deepEqual(await client.deletePlate('p1'), { deleted: 'p1' });
   await assert.rejects(
-    client.startPlateRegistration({ name: 'Dinner', diameter_mm: 260 }),
+    client.startPlateRegistration(),
     (err) => err.status === 409 && err.code === 'scale_busy' && /a scan is in progress/.test(err.message)
   );
   assert.deepEqual(await client.getPlateRegistration(), { status: 'waiting' });
   assert.deepEqual(await client.cancelPlateRegistration(), { status: 'waiting' });
   assert.ok(seen.every((s) => s.auth === 'Bearer tok'));
+  assert.equal(seen[1].body, JSON.stringify({ name: 'White plate' }));
+  assert.equal(seen[3].body, '{}');
   assert.deepEqual(seen.map((s) => [s.method, s.url.replace('http://laptop:8000', '')]), [
     ['GET', '/api/plates'],
+    ['PATCH', '/api/plates/p1'],
     ['DELETE', '/api/plates/p1'],
     ['POST', '/api/plates/registration'],
     ['GET', '/api/plates/registration'],
     ['DELETE', '/api/plates/registration'],
   ]);
+});
+
+test('plateImageSource builds authenticated image sources and returns null when missing', () => {
+  assert.deepEqual(
+    plateImageSource('http://laptop:8000', 'tok', '/api/plates/p1/image'),
+    { uri: 'http://laptop:8000/api/plates/p1/image', headers: { Authorization: 'Bearer tok' } }
+  );
+  assert.deepEqual(
+    plateImageSource('http://laptop:8000/', 'tok', 'api/plates/p1/image'),
+    { uri: 'http://laptop:8000/api/plates/p1/image', headers: { Authorization: 'Bearer tok' } }
+  );
+  assert.equal(plateImageSource('http://laptop:8000', 'tok', null), null);
+  assert.equal(plateImageSource('http://laptop:8000', 'tok', undefined), null);
+  assert.equal(plateImageSource('http://laptop:8000', 'tok', ''), null);
+  assert.equal(plateImageSource('http://laptop:8000', 'tok', '   '), null);
+  assert.equal(plateImageSource('', 'tok', '/api/plates/p1/image'), null);
+  assert.deepEqual(
+    plateImageSource('http://laptop:8000', 'tok', 'http://laptop:8000/api/plates/p1/image'),
+    { uri: 'http://laptop:8000/api/plates/p1/image', headers: { Authorization: 'Bearer tok' } }
+  );
+  assert.deepEqual(
+    plateImageSource('http://laptop:8000', 'tok', 'https://cdn.example.com/plate.png'),
+    { uri: 'https://cdn.example.com/plate.png', headers: {} }
+  );
+
+  const client = createScanClient({ baseUrl: 'http://laptop:8000', token: 'tok' });
+  assert.deepEqual(
+    client.plateImageSource('/api/plates/p1/image'),
+    { uri: 'http://laptop:8000/api/plates/p1/image', headers: { Authorization: 'Bearer tok' } }
+  );
+  assert.equal(client.plateImageSource(null), null);
 });

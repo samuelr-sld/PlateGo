@@ -1,70 +1,76 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {
-  StyleSheet, Text, View, SectionList,
-  StatusBar, Modal, AppState
-} from 'react-native';
-import { summarize } from './domain/analytics';
-import { localDayKey } from './domain/meal';
-import { DEFAULT_PREFERENCES } from './domain/preferences';
-import { openMealRepository } from './data/db';
-import { startAutoSync } from './data/sync';
-import { createScanClient, parseScannerSettings, SCANNER_SETTINGS_KEY, startScanPolling } from './data/scanClient';
-import MealForm from './ui/MealForm';
-import MealDetails from './ui/MealDetails';
-import NutritionDashboard from './ui/NutritionDashboard';
-import PreferencesForm from './ui/PreferencesForm';
-import AssistantScreen from './ui/AssistantScreen';
-import PlatesScreen from './ui/PlatesScreen';
-import MicronutrientsScreen from './ui/MicronutrientsScreen';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, BackHandler, Modal, StatusBar, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Backdrop, Banner, Button, DOCK_HEIGHT, Dock, DockButton, EmptyState, LoadingCard, StatusPill, cap } from './ui/glass';
-import { MealCard, ScaleCard, TodayCard } from './ui/HomeParts';
-import { color, space, type } from './ui/theme';
+import { openMealRepository } from './data/db';
+import { createScanClient, parseScannerSettings, SCANNER_SETTINGS_KEY, startScanPolling } from './data/scanClient';
+import { startAutoSync } from './data/sync';
+import { summarize } from './domain/analytics';
 import { mealTag, syncPill, todayOverview } from './domain/homeView';
+import { localDayKey } from './domain/meal';
+import { mealMicroSummary } from './domain/micronutrients';
+import { DEFAULT_PREFERENCES } from './domain/preferences';
+import AssistantScreen from './ui/AssistantScreen';
+import DashboardScreen from './ui/DashboardScreen';
+import MealDetails from './ui/MealDetails';
+import MealForm from './ui/MealForm';
+import MealsScreen from './ui/MealsScreen';
+import MicronutrientsScreen from './ui/MicronutrientsScreen';
+import NutritionDashboard from './ui/NutritionDashboard';
+import PlatesScreen from './ui/PlatesScreen';
+import PreferencesForm from './ui/PreferencesForm';
+import { BlurTargetView, LoadingCard, TabBar, cap } from './ui/components';
+import { resolveBackAction, TABS } from './ui/navLogic';
+import { ThemeProvider, useTheme } from './ui/theme';
 
 export default function App() {
-  return <SafeAreaProvider><Home /></SafeAreaProvider>;
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <Home />
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
 }
+
+const formatTimeOnly = (timestamp) => {
+  const parsed = timestamp ? new Date(timestamp) : new Date();
+  const date = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+};
 
 function Home() {
   const insets = useSafeAreaInsets();
-  const [scaleLink, setScaleLink] = useState('checking'); // 'unpaired' | 'offline' | 'online': last scan poll result, display only
+  const { colors, isDark } = useTheme();
+
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [today, setToday] = useState(() => localDayKey(Date.now()));
+  const [selectedDay, setSelectedDay] = useState(() => localDayKey(Date.now()));
+
+  const [scaleLink, setScaleLink] = useState('checking');
   const [scannerCfg, setScannerCfg] = useState(null);
   const [repo, setRepo] = useState(null);
-  const [localMeals, setLocalMeals] = useState([]); // canonical meals from SQLite (the editable diary)
+  const [localMeals, setLocalMeals] = useState([]);
   const [undatedMeals, setUndatedMeals] = useState([]);
   const [conflicts, setConflicts] = useState([]);
   const [prefs, setPrefs] = useState({ ...DEFAULT_PREFERENCES, rev: 0 });
-  const [prefsOpen, setPrefsOpen] = useState(false);
-  const [microsOpen, setMicrosOpen] = useState(false);
-  const [mealMicrosOpen, setMealMicrosOpen] = useState(false);
-  const [assistantOpen, setAssistantOpen] = useState(false);
-  const [platesOpen, setPlatesOpen] = useState(false);
   const [unsyncedIds, setUnsyncedIds] = useState(new Set());
   const [localLoaded, setLocalLoaded] = useState(false);
-  const [boundUid, setBoundUid] = useState(null); // local owner id the repository is scoped to
+  const [boundUid, setBoundUid] = useState(null);
   const [syncStatus, setSyncStatus] = useState(null);
-  const [today, setToday] = useState(() => localDayKey(Date.now()));
-  const [formMeal, setFormMeal] = useState(undefined); // undefined = closed, null = new meal, meal = edit
-  const [selectedLocalId, setSelectedLocalId] = useState(null);
-  const [scan, setScan] = useState(null); // { scan, client }: a load-cell scan from the scanner awaiting review
-  const modalBusy = useRef(false);
   const [dbError, setDbError] = useState(null);
+  const [sampleBusy, setSampleBusy] = useState(false);
 
   const [weeklyModalVisible, setWeeklyModalVisible] = useState(false);
-  const [dockHeight, setDockHeight] = useState(DOCK_HEIGHT);
+  const [microsOpen, setMicrosOpen] = useState(false);
+  const [mealMicrosOpen, setMealMicrosOpen] = useState(false);
+  const [formMeal, setFormMeal] = useState(undefined);
+  const [selectedLocalId, setSelectedLocalId] = useState(null);
+  const [scan, setScan] = useState(null);
+  const modalBusy = useRef(false);
+  const blurTargetRef = useRef(null);
 
-  const formatTimeOnly = (timestamp) => {
-    const parsed = timestamp ? new Date(timestamp) : new Date();
-    const date = isNaN(parsed.getTime()) ? new Date() : parsed;
-    return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-  };
-
-  // Unknown nutrition renders as a dash, never as 0.
-  const fmt = (v) => (v == null ? '—' : v);
-
-  // Local SQLite repository: canonical meals, always available offline.
+  // Open local SQLite diary repository.
   useEffect(() => {
     let cancelled = false;
     openMealRepository()
@@ -83,7 +89,7 @@ function Home() {
       .catch(() => setScannerCfg(null));
   }, []);
 
-  // Reuse prior owner id (so existing meals stay visible) or generate a fresh local owner id once, then migrate.
+  // Ensure persistent local owner identity and run one-time owner migration if needed.
   useEffect(() => {
     if (!repo) return;
     let cancelled = false;
@@ -97,10 +103,17 @@ function Home() {
     return () => { cancelled = true; };
   }, [repo]);
 
+  // Subscribe to SQLite diary changes.
   useEffect(() => {
     if (!repo) return;
     let cancelled = false;
-    const load = () => Promise.all([repo.listMeals(), repo.listUndated(), repo.listConflicts(), repo.listOutbox(), repo.getPreferences()])
+    const load = () => Promise.all([
+      repo.listMeals(),
+      repo.listUndated(),
+      repo.listConflicts(),
+      repo.listOutbox(),
+      repo.getPreferences(),
+    ])
       .then(([list, undated, open, outbox, p]) => {
         if (cancelled) return;
         setPrefs(p);
@@ -116,7 +129,7 @@ function Home() {
     return () => { cancelled = true; unsubscribe(); };
   }, [repo]);
 
-  // Meal backup sync runs against the configured scanner/testbench server whenever paired.
+  // Meal backup sync against the configured scanner/testbench server whenever paired.
   useEffect(() => {
     if (!repo || !boundUid || !scannerCfg?.baseUrl || !scannerCfg?.token) return undefined;
     const sync = startAutoSync({
@@ -135,28 +148,34 @@ function Home() {
     return createScanClient({ baseUrl: cfg.baseUrl, token: cfg.token });
   }, []);
 
-  // Load-cell scans from the laptop: poll the pending-scan API (same Wi-Fi address and token as the AI assistant settings).
-  // A scan opens the review form only when no other screen is open; saving still goes through the SQLite repository.
-  modalBusy.current = formMeal !== undefined || !!selectedLocalId || !!scan || assistantOpen || prefsOpen || platesOpen;
+  // Poll pending scale scans when no overlay or Plates tab is active.
+  modalBusy.current = formMeal !== undefined || !!selectedLocalId || !!scan || weeklyModalVisible || activeTab === 'plates';
   useEffect(() => {
-    if (!repo) return;
+    if (!repo) return undefined;
     return startScanPolling({
       canShow: () => !modalBusy.current,
       onScan: (found, client) => setScan({ scan: found, client }),
       getClient: async () => {
         const client = await getScanClient();
         if (!client) { setScaleLink('unpaired'); return null; }
-        // Only observes the poll result for the Home indicator; polling and acknowledge behave as before.
-        return { ...client, latest: () => client.latest().then((r) => { setScaleLink('online'); return r; }, (e) => { setScaleLink('offline'); throw e; }) };
+        return {
+          ...client,
+          latest: () => client.latest().then(
+            (r) => { setScaleLink('online'); return r; },
+            (e) => { setScaleLink('offline'); throw e; }
+          ),
+        };
       },
     });
-  }, [repo]);
+  }, [repo, getScanClient]);
 
-  // Calendar-day rollover: re-key "today" at local midnight and whenever the app returns to the foreground.
+  // Calendar-day rollover at local midnight and foreground resume.
   useEffect(() => {
     let timer;
     const refresh = () => {
-      setToday(localDayKey(Date.now()));
+      const k = localDayKey(Date.now());
+      setToday(k);
+      setSelectedDay((prev) => (prev > k ? k : prev));
       const next = new Date();
       next.setHours(24, 0, 1, 0);
       clearTimeout(timer);
@@ -167,198 +186,259 @@ function Home() {
     return () => { clearTimeout(timer); sub.remove(); };
   }, []);
 
-  // Canonical meals rendered in the existing card shape (display only; legacy docs stay separate).
-  const toListItem = (m) => ({
-    id: `local-${m.id}`,
-    localId: m.id,
-    category: m.category,
-    foods: m.items.map((i) => i.name).join(', '),
-    timestamp: m.loggedAt,
-    totalCalories: m.totals.calories,
-    totalProtein: m.totals.protein,
-    totalCarbs: m.totals.carbs,
-    totalFat: m.totals.fat,
-  });
-
-  const conflictByMeal = useMemo(() => new Map(conflicts.map((c) => [c.mealId, c])), [conflicts]);
-
-  // Diary: canonical days (with daily totals), then undated meals.
-  const sections = useMemo(() => {
-    const byDay = new Map();
-    localMeals.forEach((m) => byDay.set(m.dayKey, [...(byDay.get(m.dayKey) ?? []), m]));
-    const days = [...byDay.keys()].sort().reverse().map((dayKey) => {
-      const d = new Date(`${dayKey}T00:00:00`);
-      const label = dayKey === today ? 'Today'
-        : d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
-      return { title: label, summary: summarize(byDay.get(dayKey), { from: dayKey, to: dayKey, today }), data: byDay.get(dayKey).map(toListItem) };
+  // Android hardware back: close topmost modal first -> else go to Dashboard -> never exit app.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      const action = resolveBackAction({
+        activeTab,
+        detailOpen: !!selectedLocalId,
+        formOpen: formMeal !== undefined,
+        scanOpen: !!scan,
+        mealMicrosOpen,
+        microsOpen,
+        insightsOpen: weeklyModalVisible,
+      });
+      if (action === 'close_scan') setScan(null);
+      else if (action === 'close_form') setFormMeal(undefined);
+      else if (action === 'close_meal_micros') setMealMicrosOpen(false);
+      else if (action === 'close_detail') setSelectedLocalId(null);
+      else if (action === 'close_micros') setMicrosOpen(false);
+      else if (action === 'close_insights') setWeeklyModalVisible(false);
+      else if (action === 'go_dashboard') setActiveTab('dashboard');
+      return true;
     });
-    return [
-      ...days,
-      ...(undatedMeals.length ? [{ title: 'Undated meals', data: undatedMeals.map(toListItem) }] : []),
-    ];
-  }, [localMeals, undatedMeals, today]);
+    return () => sub.remove();
+  }, [activeTab, selectedLocalId, formMeal, scan, mealMicrosOpen, microsOpen, weeklyModalVisible]);
 
   const allLocal = useMemo(() => [...localMeals, ...undatedMeals], [localMeals, undatedMeals]);
   const selectedLocal = allLocal.find((m) => m.id === selectedLocalId) ?? null;
+  const conflictByMeal = useMemo(() => new Map(conflicts.map((c) => [c.mealId, c])), [conflicts]);
 
   const isSample = (m) => m.source.kind === 'sample';
 
-  // Demo-only: clearly labeled on-device samples (SQLite only; source kind 'sample' never enters the outbox).
   const loadSampleMeals = async () => {
+    if (!repo || sampleBusy) return;
+    setSampleBusy(true);
     const H = 3600000;
     const food = (name, grams, calories, protein, carbs, fat) => ({ name: `SAMPLE ${name}`, grams, per100g: { calories, protein, carbs, fat } });
-    const samples = [
-      ['breakfast', 0, 20, food('oatmeal', 250, 70, 2.5, 12, 1.5)],
-      ['lunch', 0, 6, food('chicken rice', 350, 160, 9, 20, 4)],
-      ['dinner', 1, 18, food('grilled fish & veg', 300, 110, 14, 6, 3)],
-    ];
+    // 14 days x 3 meals, cycling through a few foods per category so the charts and the assistant have data.
+    const pool = {
+      breakfast: [food('oatmeal', 250, 70, 2.5, 12, 1.5), food('scrambled eggs & toast', 200, 190, 11, 15, 10), food('banana pancakes', 220, 210, 6, 32, 6)],
+      lunch: [food('chicken rice', 350, 160, 9, 20, 4), food('spaghetti bolognese', 380, 150, 7, 20, 5), food('tuna salad', 300, 120, 12, 6, 6)],
+      dinner: [food('grilled fish & veg', 300, 110, 14, 6, 3), food('beef stir fry & rice', 400, 170, 10, 22, 6), food('lentil curry', 350, 130, 7, 18, 4)],
+    };
+    const hourOf = { breakfast: 8, lunch: 13, dinner: 19 };
+    const samples = [];
+    for (let day = 0; day < 14; day++) {
+      for (const category of Object.keys(pool)) {
+        const hoursAgo = new Date().getHours() - hourOf[category];
+        if (day === 0 && hoursAgo < 0) continue; // today's later meals haven't happened yet
+        samples.push([category, day, hoursAgo, pool[category][(day + category.length) % 3]]);
+      }
+    }
     try {
       for (const [category, daysAgo, hoursAgo, item] of samples) {
         await repo.createMeal({ loggedAt: Date.now() - (daysAgo * 24 + hoursAgo) * H, category, items: [item], source: { kind: 'sample' } });
       }
     } catch (error) {
       setDbError(error.message);
+    } finally {
+      setSampleBusy(false);
     }
   };
 
   const clearSampleMeals = async () => {
+    if (!repo || sampleBusy) return;
+    setSampleBusy(true);
     try {
       for (const m of allLocal.filter(isSample)) await repo.deleteMeal(m.id, m.revision.rev);
     } catch (error) {
       setDbError(error.message);
+    } finally {
+      setSampleBusy(false);
     }
   };
 
-  // List items: open editable details for the canonical SQLite meal.
-  const openMealDetails = (item) => {
-    if (item.localId) setSelectedLocalId(item.localId);
-  };
+  const cardItems = useMemo(() => allLocal.map((m) => {
+    const fiberTotal = mealMicroSummary(m.items).nutrients?.fiber_g?.total ?? null;
+    return {
+      id: m.id,
+      dayKey: m.dayKey ?? null,
+      loggedAt: m.loggedAt,
+      deletedAt: m.deletedAt ?? null,
+      category: m.category,
+      title: cap(m.category),
+      foods: m.items.map((i) => i.name).join(', '),
+      timestamp: m.loggedAt,
+      time: m.loggedAt == null ? 'Undated' : formatTimeOnly(m.loggedAt),
+      tag: mealTag(m),
+      sync: conflictByMeal.has(m.id) ? 'conflict' : unsyncedIds.has(m.id) ? 'pending' : null,
+      totals: m.totals,
+      totalCalories: m.totals.calories,
+      totalProtein: m.totals.protein,
+      totalCarbs: m.totals.carbs,
+      totalFat: m.totals.fat,
+      totalFiber: fiberTotal,
+    };
+  }), [allLocal, conflictByMeal, unsyncedIds]);
 
-  const pill = syncPill({ paired: !!(scannerCfg?.baseUrl && scannerCfg?.token), conflicts: conflicts.length, unsynced: unsyncedIds.size, status: syncStatus });
-  const localById = useMemo(() => new Map(allLocal.map((m) => [m.id, m])), [allLocal]);
-  // Today's totals come straight from the analytics engine over the SQLite diary (unknown stays null).
+  const todayCardItems = useMemo(() => cardItems.filter((m) => m.dayKey === today), [cardItems, today]);
+
   const overview = useMemo(
     () => todayOverview(summarize(allLocal, { from: today, to: today, today, averageBasis: prefs.averageBasis, goals: prefs.goals })),
     [allLocal, today, prefs]
   );
-  const dateLabel = new Date(`${today}T00:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
-  const openFirstConflict = () => {
-    const m = localById.get(conflicts[0]?.mealId);
-    if (m) openMealDetails(toListItem(m));
-  };
-
-  // Display model for one list item: canonical meals carry their estimate/corrected tag.
-  const cardOf = (item) => ({
-    ...item,
-    title: cap(item.category),
-    foods: item.foods,
-    tag: mealTag(localById.get(item.localId)),
-    sync: conflictByMeal.has(item.localId) ? 'conflict' : unsyncedIds.has(item.localId) ? 'pending' : null,
-    time: item.timestamp == null ? 'Undated' : formatTimeOnly(item.timestamp),
+  const pill = syncPill({
+    paired: !!(scannerCfg?.baseUrl && scannerCfg?.token),
+    conflicts: conflicts.length,
+    unsynced: unsyncedIds.size,
+    status: syncStatus,
   });
 
-  const dockClearance = Math.max(dockHeight, DOCK_HEIGHT) + Math.max(insets.bottom, space.md) + space.xl;
+  const handleSyncPress = () => {
+    if (conflicts.length > 0 && conflicts[0]?.mealId) {
+      setSelectedLocalId(conflicts[0].mealId);
+    } else if (!scannerCfg?.baseUrl) {
+      setActiveTab('plates');
+    }
+  };
 
   return (
-    <Backdrop>
-      <StatusBar barStyle="dark-content" />
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={colors.background} />
 
-      <SectionList
-        sections={dbError || !localLoaded ? [] : sections}
-        keyExtractor={(item) => item.id}
-        stickySectionHeadersEnabled={false}
-        contentInsetAdjustmentBehavior="never"
-        contentContainerStyle={{ paddingTop: insets.top + space.md, paddingHorizontal: space.lg, paddingBottom: dockClearance }}
-        scrollIndicatorInsets={{ bottom: dockClearance }}
-        ListHeaderComponent={(
-          <View>
-            <View style={styles.header}>
-              <View style={{ flex: 1 }}>
-                <Text style={[type.title, { color: color.ink }]} accessibilityRole="header">Today</Text>
-                <Text style={[type.footnote, { color: color.inkMuted }]}>{dateLabel}</Text>
-              </View>
-              {pill && <StatusPill tone={pill.tone} label={pill.label} onPress={conflicts.length ? openFirstConflict : undefined} />}
-            </View>
-
-            {dbError ? null : !localLoaded ? <LoadingCard /> : (
-              <TodayCard overview={overview} onSetGoals={() => { setPrefsOpen(true); setWeeklyModalVisible(true); }} />
-            )}
-            {repo && <ScaleCard link={scaleLink} onManagePlates={() => setPlatesOpen(true)} />}
-          </View>
-        )}
-        ListEmptyComponent={dbError ? (
-          <Banner tone="danger" title="Meals can’t be opened" body="Local meal storage failed to open. Restart the app to try again." />
-        ) : !localLoaded ? null : (
-          <EmptyState
-            title="No meals yet"
-            body="Place a plate on your scale, or log a meal by hand."
-            action={repo ? { label: 'Log a meal', onPress: () => setFormMeal(null) } : undefined}
-            secondary={repo ? { label: 'Load sample data (this phone only)', onPress: loadSampleMeals } : undefined}
+      <BlurTargetView ref={blurTargetRef} style={{ flex: 1 }}>
+        {activeTab === 'dashboard' && (
+          <DashboardScreen
+            overview={overview}
+            meals={allLocal}
+            today={today}
+            prefs={prefs}
+            link={scaleLink}
+            sync={pill}
+            recentMeals={todayCardItems}
+            conflicts={conflicts.length}
+            pending={unsyncedIds.size}
+            loading={!localLoaded && !dbError}
+            error={dbError}
+            sampleBusy={sampleBusy}
+            onSync={handleSyncPress}
+            onRetry={() => setDbError(null)}
+            onOpenPlates={() => setActiveTab('plates')}
+            onOpenGoals={() => setActiveTab('profile')}
+            onOpenInsights={() => { setMicrosOpen(false); setWeeklyModalVisible(true); }}
+            onOpenMicros={() => { setMicrosOpen(true); setWeeklyModalVisible(true); }}
+            onAddMeal={() => repo && setFormMeal(null)}
+            onOpenMeal={(id) => setSelectedLocalId(id)}
+            onOpenMealsTab={() => setActiveTab('meals')}
+            onLoadSample={loadSampleMeals}
           />
         )}
-        ListFooterComponent={allLocal.some(isSample) ? <Button variant="danger" label="Clear sample demo data" onPress={clearSampleMeals} /> : null}
-        renderSectionHeader={({ section: { title, summary } }) => (
-          <View style={styles.sectionHeader}>
-            <Text style={[type.headline, { color: color.ink }]} accessibilityRole="header">{title}</Text>
-            {summary && (
-              <Text style={[type.caption, { color: color.inkMuted, marginTop: 2 }]}>
-                {summary.completeness.incompleteMeals.length ? 'At least ' : ''}{fmt(summary.nutrients.calories.total)} kcal · P {fmt(summary.nutrients.protein.total)} g · C {fmt(summary.nutrients.carbs.total)} g · F {fmt(summary.nutrients.fat.total)} g
-                {summary.completeness.incompleteMeals.length ? ' · some values unknown' : ''}
-              </Text>
-            )}
-          </View>
+
+        {activeTab === 'meals' && (
+          <MealsScreen
+            meals={cardItems}
+            today={today}
+            selectedDay={selectedDay}
+            sampleActive={allLocal.some(isSample)}
+            sampleBusy={sampleBusy}
+            onSelectDay={setSelectedDay}
+            onAddMeal={() => repo && setFormMeal(null)}
+            onOpenMeal={(id) => setSelectedLocalId(id)}
+            onLoadSample={loadSampleMeals}
+            onClearSample={clearSampleMeals}
+          />
         )}
-        renderItem={({ item }) => <MealCard meal={cardOf(item)} onPress={() => openMealDetails(item)} />}
+
+        {activeTab === 'plates' && (
+          <PlatesScreen
+            getClient={getScanClient}
+          />
+        )}
+
+        {activeTab === 'assistant' && (
+          repo ? (
+            <AssistantScreen
+              key={boundUid ?? 'local'}
+              repo={repo}
+              today={today}
+              embedded
+              onClose={() => setActiveTab('dashboard')}
+            />
+          ) : (
+            <View style={{ flex: 1, justifyContent: 'center', padding: 16 }}>
+              <LoadingCard />
+            </View>
+          )
+        )}
+
+        {activeTab === 'profile' && (
+          repo ? (
+            <PreferencesForm
+              key={prefs.rev}
+              repo={repo}
+              prefs={prefs}
+            />
+          ) : (
+            <View style={{ flex: 1, justifyContent: 'center', padding: 16 }}>
+              <LoadingCard />
+            </View>
+          )
+        )}
+      </BlurTargetView>
+
+      <TabBar
+        tabs={TABS}
+        active={activeTab}
+        onSelect={setActiveTab}
+        bottom={insets.bottom}
+        blurTarget={blurTargetRef}
       />
 
-      <Dock
-        bottom={insets.bottom}
-        onLayout={(e) => {
-          const h = Math.ceil(e.nativeEvent.layout.height);
-          if (h > 0 && h !== dockHeight) setDockHeight(h);
-        }}
-      >
-        {repo && <DockButton label="Assistant" icon="chat" onPress={() => setAssistantOpen(true)} />}
-        {repo && <DockButton primary label="Log meal" icon="plus" onPress={() => setFormMeal(null)} />}
-        <DockButton label="Insights" icon="chart" onPress={() => setWeeklyModalVisible(true)} />
-      </Dock>
-
-      {/* MODAL 1: NUTRITION INSIGHTS — dashboard, goals/preferences, and vitamins & minerals share one modal (iOS cannot stack two) */}
+      {/* MODAL 1: INSIGHTS & MICRONUTRIENTS */}
       <Modal
         visible={weeklyModalVisible}
         animationType="slide"
         presentationStyle="pageSheet"
-        onRequestClose={() => (prefsOpen ? setPrefsOpen(false) : microsOpen ? setMicrosOpen(false) : setWeeklyModalVisible(false))}
+        onRequestClose={() => (microsOpen ? setMicrosOpen(false) : setWeeklyModalVisible(false))}
       >
-        {prefsOpen && repo ? (
-          <PreferencesForm key={prefs.rev} repo={repo} prefs={prefs} onClose={() => setPrefsOpen(false)} />
-        ) : microsOpen ? (
+        {microsOpen ? (
           <MicronutrientsScreen meals={allLocal} today={today} onClose={() => setMicrosOpen(false)} />
         ) : (
           <NutritionDashboard
             meals={allLocal}
             prefs={prefs}
             today={today}
-            onEditPreferences={() => setPrefsOpen(true)}
+            onEditPreferences={() => { setWeeklyModalVisible(false); setActiveTab('profile'); }}
             onOpenMicronutrients={() => setMicrosOpen(true)}
-            onClose={() => { setMicrosOpen(false); setPrefsOpen(false); setWeeklyModalVisible(false); }}
+            onClose={() => { setMicrosOpen(false); setWeeklyModalVisible(false); }}
           />
         )}
       </Modal>
 
-      {/* MODAL 3: DIARY MEAL (SQLite) */}
+      {/* MODAL 2: MEAL DETAILS, FORM, SCAN REVIEW & MEAL MICRONUTRIENTS */}
       <Modal
         visible={!!selectedLocal || formMeal !== undefined || !!scan}
         animationType="slide"
         presentationStyle="pageSheet"
-        onRequestClose={() => (formMeal !== undefined ? setFormMeal(undefined) : scan ? setScan(null) : mealMicrosOpen ? setMealMicrosOpen(false) : setSelectedLocalId(null))}
+        onRequestClose={() => (
+          formMeal !== undefined ? setFormMeal(undefined)
+            : scan ? setScan(null)
+              : mealMicrosOpen ? setMealMicrosOpen(false)
+                : setSelectedLocalId(null)
+        )}
       >
         {formMeal !== undefined && repo ? (
           <MealForm key={formMeal?.id ?? 'new'} repo={repo} meal={formMeal} onClose={() => setFormMeal(undefined)} />
         ) : scan && repo ? (
           <MealForm
-            key={scan.scan.scan_id} repo={repo} meal={null} scan={scan.scan} scanClient={scan.client} onClose={() => setScan(null)}
+            key={scan.scan.scan_id}
+            repo={repo}
+            meal={null}
+            scan={scan.scan}
+            scanClient={scan.client}
+            onClose={() => setScan(null)}
             onScanDone={(outcome) => scan.client.acknowledge(scan.scan.scan_id, outcome).catch(() => {})}
           />
         ) : selectedLocal && mealMicrosOpen ? (
@@ -375,22 +455,6 @@ function Home() {
           />
         ) : null}
       </Modal>
-
-      {/* MODAL 4: NUTRITION ASSISTANT — keyed by identity so a sign-in switch reloads that user's conversation */}
-      <Modal visible={assistantOpen && !!repo} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAssistantOpen(false)}>
-        {repo && <AssistantScreen key={boundUid ?? 'local'} repo={repo} today={today} onClose={() => setAssistantOpen(false)} />}
-      </Modal>
-
-      {/* MODAL 5: SAVED PLATES & REGISTRATION */}
-      <Modal visible={platesOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setPlatesOpen(false)}>
-        {platesOpen && <PlatesScreen getClient={getScanClient} onSettingsChanged={setScannerCfg} onClose={() => setPlatesOpen(false)} />}
-      </Modal>
-
-    </Backdrop>
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
-  sectionHeader: { marginTop: 20, marginBottom: 12, paddingHorizontal: 4 },
-});

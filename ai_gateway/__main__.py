@@ -1,12 +1,23 @@
 """`python -m ai_gateway [--host IP] [--port 8100]`: serve the PlateGo AI gateway on the laptop's Wi-Fi address."""
 import argparse
 import logging
+import shutil
 import socket
+import subprocess
 
 import httpx
 import uvicorn
 
 from .app import Settings, create_app
+
+
+def tailscale_ip() -> str | None:
+    """This laptop's fixed Tailscale address (100.x), reachable from the phone on any network; None if Tailscale is off."""
+    try:
+        out = subprocess.run([shutil.which("tailscale") or r"C:\Program Files\Tailscale\tailscale.exe", "ip", "-4"], capture_output=True, text=True, timeout=5).stdout.split()
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return out[0] if out and out[0].startswith("100.") else None
 
 
 def lan_ip() -> str:
@@ -27,7 +38,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     s = Settings()
-    host = args.host or lan_ip()
+    host = args.host or tailscale_ip() or lan_ip()
     if host in ("0.0.0.0", "::"):
         raise SystemExit("Bind to one interface (the Wi-Fi address), not all of them.")
 

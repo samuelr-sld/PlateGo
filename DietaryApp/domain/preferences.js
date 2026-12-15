@@ -4,11 +4,13 @@ import { NUTRIENTS } from './meal.js';
 import { AVERAGE_BASES } from './analytics.js';
 
 export const DIETS = ['vegetarian', 'vegan', 'pescatarian', 'halal', 'kosher', 'dairy_free', 'gluten_free'];
-const GOAL_MAX = { calories: 10000, protein: 1000, carbs: 2000, fat: 1000 }; // sanity bounds per day
+// Fiber (grams/day) is a goal but not a macro: it lives with the micronutrients (fiber_g), so it is not in NUTRIENTS.
+export const GOAL_KEYS = [...NUTRIENTS, 'fiber'];
+const GOAL_MAX = { calories: 10000, protein: 1000, carbs: 2000, fat: 1000, fiber: 200 }; // sanity bounds per day
 const MAX_EXCLUSIONS = 30;
 
 export const DEFAULT_PREFERENCES = {
-  goals: { calories: null, protein: null, carbs: null, fat: null },
+  goals: { calories: null, protein: null, carbs: null, fat: null, fiber: null },
   diets: [],
   exclusions: [],
   averageBasis: 'logged_days',
@@ -23,14 +25,14 @@ export const normalizePreferences = (p) => {
   if (extra.length) errors.push(`unknown preference: ${extra.join(', ')}`);
 
   const goals = {};
-  for (const n of NUTRIENTS) {
+  for (const n of GOAL_KEYS) {
     const v = p.goals?.[n] ?? null;
     if (v !== null && (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v > GOAL_MAX[n])) {
       errors.push(`${n} goal must be blank or a number above 0 and at most ${GOAL_MAX[n]}`);
     }
     goals[n] = v;
   }
-  if (p.goals && Object.keys(p.goals).some((k) => !NUTRIENTS.includes(k))) errors.push('goals may only set calories, protein, carbs, fat');
+  if (p.goals && Object.keys(p.goals).some((k) => !GOAL_KEYS.includes(k))) errors.push('goals may only set calories, protein, carbs, fat, fiber');
 
   const diets = p.diets ?? [];
   if (!Array.isArray(diets) || diets.some((d) => !DIETS.includes(d))) errors.push(`diets must be chosen from ${DIETS.join(', ')}`);

@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View, ScrollView, SafeAreaView } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, LayoutAnimation, Platform, UIManager } from 'react-native';
 import { NUTRIENTS, addDays } from '../domain/meal';
 import { summarize, comparePeriods, chartData, detectPatterns, periodRange, previousRange } from '../domain/analytics';
 import { Bars, MACRO_COLOR } from './Charts';
-import { Backdrop, Button, Chip, Glass, Icon, Press, SheetHeader } from './glass';
-import { color, MIN_TOUCH, space, type } from './theme';
+import { Button, Card, Chip, Icon, Press, Screen, SheetHeader, useReduceMotion } from './glass';
+import { MIN_TOUCH, space, type, useTheme } from './theme';
 
 // Every number on this screen comes from domain/analytics.js over the SQLite diary; '—' = unknown.
 const LABEL = { calories: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat' };
@@ -19,16 +19,39 @@ const periodLabel = (period, r, today) => (
 // "≥" marks a lower bound: some meals lacked this nutrient.
 const val = (v, lower, unit) => (v == null ? '—' : `${lower ? '≥ ' : ''}${v} ${unit}`);
 
-const Card = ({ title, children }) => (
-  <Glass>
-    <View style={{ gap: space.sm }}>
-      <Text style={[type.footnote, { color: color.inkMuted, fontWeight: '700' }]}>{title}</Text>
-      {children}
-    </View>
-  </Glass>
-);
+if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true);
+
+// collapsible: header is a 48 dp toggle and the body stays hidden until tapped (progressive disclosure).
+const Section = ({ title, children, collapsible }) => {
+  const { colors } = useTheme();
+  const noMotion = useReduceMotion();
+  const [open, setOpen] = useState(!collapsible);
+  const heading = <Text style={[type.headline, { flex: 1, color: colors.text }]}>{title}</Text>;
+  const toggle = () => {
+    if (!noMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setOpen((o) => !o);
+  };
+  return (
+    <Card>
+      <View style={{ gap: space.sm }}>
+        {collapsible ? (
+          <Press onPress={toggle} accessibilityRole="button" accessibilityState={{ expanded: open }}
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: MIN_TOUCH }}>
+            {heading}
+            <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+              <Icon name="chevronDown" color={colors.textSubtle} size={20} />
+            </View>
+          </Press>
+        ) : heading}
+        {open && children}
+      </View>
+    </Card>
+  );
+};
 
 export default function NutritionDashboard({ meals, prefs, today, onEditPreferences, onOpenMicronutrients, onClose }) {
+  const { colors } = useTheme();
+  const s = useMemo(() => makeStyles(colors), [colors]);
   const [period, setPeriod] = useState('week');
   const [anchor, setAnchor] = useState(today);
   const [metric, setMetric] = useState('calories');
@@ -52,8 +75,7 @@ export default function NutritionDashboard({ meals, prefs, today, onEditPreferen
   const ofType = (t) => patterns.filter((p) => p.type === t);
 
   return (
-    <Backdrop>
-      <SafeAreaView style={{ flex: 1 }}>
+    <Screen edges={['top', 'bottom']}>
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
           <SheetHeader title="Nutrition insights" onClose={onClose} />
 
@@ -62,17 +84,17 @@ export default function NutritionDashboard({ meals, prefs, today, onEditPreferen
           </View>
           <View style={[s.row, s.nav]}>
             <Press onPress={() => setAnchor(addDays(range.from, -1))} accessibilityRole="button" accessibilityLabel={`Previous ${period}`} style={s.navBtn}>
-              <Icon name="chevronLeft" color={color.emerald} size={22} />
+              <Icon name="chevronLeft" color={colors.accentText} size={22} />
             </Press>
             <Press onPress={() => setAnchor(today)} accessibilityRole="button" accessibilityLabel="Jump to today" style={{ flex: 1, minHeight: MIN_TOUCH, justifyContent: 'center' }}>
-              <Text style={[type.headline, { color: color.ink, textAlign: 'center' }]}>{periodLabel(period, range, today)}</Text>
+              <Text style={[type.headline, { color: colors.text, textAlign: 'center' }]}>{periodLabel(period, range, today)}</Text>
             </Press>
             <Press onPress={() => setAnchor(addDays(range.to, 1))} disabled={atLatest} accessibilityRole="button" accessibilityState={{ disabled: atLatest }} accessibilityLabel={`Next ${period}`} style={[s.navBtn, atLatest && { opacity: 0.3 }]}>
-              <Icon name="chevronRight" color={color.emerald} size={22} />
+              <Icon name="chevronRight" color={colors.accentText} size={22} />
             </Press>
           </View>
 
-          <Card title={`Totals · ${sum.mealCount} meal(s) on ${sum.loggedDays} day(s)`}>
+          <Section title={`${sum.mealCount} meal(s) · ${sum.loggedDays} day(s)`}>
             <View style={s.tRow}>
               <Text style={[s.tCell, s.tHead, { flex: 1.2 }]} />
               <Text style={[s.tCell, s.tHead]}>Total</Text>
@@ -93,9 +115,18 @@ export default function NutritionDashboard({ meals, prefs, today, onEditPreferen
             })}
             {Object.values(sum.nutrients).some((x) => x.missingMeals) && <Text style={s.note}>≥ = at least: some meals have unknown values (not counted as zero).</Text>}
             {multiDay && Object.values(prefs.goals).some((g) => g != null) && <Text style={s.note}>Goals compare against the average per {basis}.</Text>}
-          </Card>
+          </Section>
 
-          <Card title={`Vs previous ${period} (avg per ${basis})`}>
+          {chart && (
+            <Section title="Daily trend">
+              <View style={s.row}>
+                {NUTRIENTS.map((n) => <Chip key={n} selected={metric === n} label={LABEL[n]} onPress={() => setMetric(n)} />)}
+              </View>
+              <Bars chart={chart} />
+            </Section>
+          )}
+
+          <Section collapsible title={`Vs previous ${period}`}>
             {NUTRIENTS.map((n) => {
               const x = cmp.nutrients[n];
               const text = x.comparable
@@ -106,25 +137,16 @@ export default function NutritionDashboard({ meals, prefs, today, onEditPreferen
                   <Text style={[s.tCell, s.tName]}>{LABEL[n]}</Text>
                   <View style={{ flex: 2.4, flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
                     {x.comparable && x.change !== 0 && (
-                      <Icon name={x.change > 0 ? 'arrowUp' : 'arrowDown'} color={color.inkMuted} size={14} />
+                      <Icon name={x.change > 0 ? 'arrowUp' : 'arrowDown'} color={colors.textSubtle} size={14} />
                     )}
                     <Text style={[s.tCell, { flex: 1 }]}>{x.comparable && x.change === 0 ? `= ${text}` : text}</Text>
                   </View>
                 </View>
               );
             })}
-          </Card>
+          </Section>
 
-          {chart && (
-            <Card title="Daily trend">
-              <View style={s.row}>
-                {NUTRIENTS.map((n) => <Chip key={n} selected={metric === n} label={LABEL[n]} onPress={() => setMetric(n)} />)}
-              </View>
-              <Bars chart={chart} />
-            </Card>
-          )}
-
-          <Card title="Macronutrient distribution (energy)">
+          <Section title="Macro split">
             {sum.macros.pct ? (
               <>
                 <View style={s.macroBar}>
@@ -136,10 +158,10 @@ export default function NutritionDashboard({ meals, prefs, today, onEditPreferen
                 {sum.macros.excludedMeals > 0 && <Text style={s.note}>Based on {sum.macros.basedOnMeals} of {sum.mealCount} meals; the rest lack carbs, protein or fat.</Text>}
               </>
             ) : <Text style={s.note}>Not enough meals with known carbs, protein and fat.</Text>}
-          </Card>
+          </Section>
 
           {sum.byMealType.length > 0 && (
-            <Card title="By meal type">
+            <Section collapsible title="By meal type">
               {sum.byMealType.map((b) => (
                 <View key={b.category} style={s.tRow}>
                   <Text style={[s.tCell, s.tName]}>{cap(b.category)}</Text>
@@ -147,15 +169,15 @@ export default function NutritionDashboard({ meals, prefs, today, onEditPreferen
                   <Text style={s.tCell}>{val(b.nutrients.calories.total, b.nutrients.calories.missingMeals > 0, 'kcal')}</Text>
                 </View>
               ))}
-            </Card>
+            </Section>
           )}
 
           {multiDay && patterns.length > 0 && (
-            <Card title="Patterns in your log">
+            <Section collapsible title="Patterns in your log">
               {ofType('exclusion_matches').map((p) => (
                 <View key={p.term} style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-                  <Icon name="alert" color={color.warn} size={16} />
-                  <Text style={[s.line, { color: color.warn, flex: 1 }]}>"{p.term}" appears in {p.mealCount} meal name(s): {p.evidence.matchedNames.join(', ')}</Text>
+                  <Icon name="alert" color={colors.tone.warn.fg} size={16} />
+                  <Text style={[s.line, { color: colors.tone.warn.fg, flex: 1 }]}>"{p.term}" appears in {p.mealCount} meal name(s): {p.evidence.matchedNames.join(', ')}</Text>
                 </View>
               ))}
               {ofType('frequent_foods').slice(0, 5).map((p) => (
@@ -171,10 +193,10 @@ export default function NutritionDashboard({ meals, prefs, today, onEditPreferen
                 </Text>
               ))}
               <Text style={s.note}>Based only on what was logged: food names, meal types and daily totals.</Text>
-            </Card>
+            </Section>
           )}
 
-          <Card title="Data completeness">
+          <Section collapsible title="Data completeness">
             <Text style={s.line}>{sum.mealCount ? `${c.completeMeals} of ${sum.mealCount} meals have complete nutrition.` : 'No meals logged in this period.'}</Text>
             {NUTRIENTS.filter((n) => sum.nutrients[n].missingMeals).map((n) => (
               <Text key={n} style={s.line}>• {LABEL[n]} unknown in {sum.nutrients[n].missingMeals} meal(s)</Text>
@@ -182,31 +204,28 @@ export default function NutritionDashboard({ meals, prefs, today, onEditPreferen
             {multiDay && c.unloggedDays.length > 0 && <Text style={s.line}>• {c.unloggedDays.length} day(s) with nothing logged</Text>}
             {sum.evidence.estimatedMealIds.length > 0 && <Text style={s.line}>• {sum.evidence.estimatedMealIds.length} scanned meal(s): values are scan estimates</Text>}
             {sum.evidence.userEditedScanMealIds.length > 0 && <Text style={s.line}>• {sum.evidence.userEditedScanMealIds.length} scanned meal(s) edited by you</Text>}
-            {sum.evidence.sampleMealIds.length > 0 && <Text style={[s.line, { color: color.warn }]}>• {sum.evidence.sampleMealIds.length} SAMPLE demo meal(s) included</Text>}
+            {sum.evidence.sampleMealIds.length > 0 && <Text style={[s.line, { color: colors.tone.warn.fg }]}>• {sum.evidence.sampleMealIds.length} SAMPLE demo meal(s) included</Text>}
             {c.undatedMealsExcluded > 0 && <Text style={s.line}>• {c.undatedMealsExcluded} undated meal(s) not included in any period</Text>}
-            <Text style={s.note}>Read-only cloud history is not included; totals use meals saved on this device.</Text>
-          </Card>
+            <Text style={s.note}>Totals use meals saved on this phone.</Text>
+          </Section>
 
-          <Button label="Goals & preferences" onPress={onEditPreferences} />
           {onOpenMicronutrients && (
-            <Button variant="secondary" label="Vitamins & minerals" onPress={onOpenMicronutrients} />
+            <Button variant="secondary" label="Vitamins & minerals" onPress={onOpenMicronutrients} style={{ marginBottom: space.lg }} />
           )}
-          <Button variant="secondary" label="Close Insights" onPress={onClose} style={{ marginBottom: space.lg }} />
         </ScrollView>
-      </SafeAreaView>
-    </Backdrop>
+    </Screen>
   );
 }
 
-const s = StyleSheet.create({
+const makeStyles = (colors) => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   nav: { marginVertical: space.xs },
   navBtn: { minWidth: MIN_TOUCH, minHeight: MIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
   tRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 3 },
-  tCell: { flex: 1, ...type.caption, color: color.ink, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  tHead: { color: color.inkMuted, fontWeight: '700' },
-  tName: { color: color.inkMuted, fontWeight: '500' },
-  line: { ...type.footnote, color: color.ink, fontVariant: ['tabular-nums'] },
-  note: { ...type.caption, color: color.inkMuted, marginTop: space.xs },
+  tCell: { flex: 1, ...type.caption, color: colors.text, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  tHead: { color: colors.textSubtle, fontWeight: '700' },
+  tName: { color: colors.textSubtle, fontWeight: '500' },
+  line: { ...type.footnote, color: colors.text, fontVariant: ['tabular-nums'] },
+  note: { ...type.caption, color: colors.textSubtle, marginTop: space.xs },
   macroBar: { flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', marginVertical: space.xs },
 });

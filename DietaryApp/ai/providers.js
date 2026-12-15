@@ -14,9 +14,9 @@ export class AiError extends Error {
 
 // What the user reads when laptop AI cannot answer. The diary and dashboards never depend on any of this.
 export const AI_MESSAGES = {
-  not_configured: 'Laptop AI is not set up. Enter the gateway address and pairing token in Settings.',
+  not_configured: 'Laptop AI is not set up on this build (DietaryApp/.env.local is missing).',
   unreachable: 'The laptop AI gateway cannot be reached. Check that the laptop is on the same Wi-Fi and the gateway is running.',
-  unauthorized: 'The laptop rejected the pairing token. Copy the token shown when the gateway starts.',
+  unauthorized: 'The laptop rejected this app\'s token. Restart Expo after changing the pairing token.',
   busy: 'The laptop AI is busy with another request. Try again in a moment.',
   timeout: 'The laptop AI took too long to answer.',
   ollama_unavailable: 'The gateway is running, but Ollama is not. Start the Ollama app on the laptop.',
