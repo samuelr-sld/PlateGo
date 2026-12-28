@@ -5,7 +5,6 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { openMealRepository } from './data/db';
 import { createScanClient, parseScannerSettings, SCANNER_SETTINGS_KEY, startScanPolling } from './data/scanClient';
 import { startAutoSync } from './data/sync';
-import { seedTodayOnce } from './data/devSeedToday';
 import { summarize } from './domain/analytics';
 import { mealTag, syncPill, todayOverview } from './domain/homeView';
 import { localDayKey } from './domain/meal';
@@ -100,9 +99,6 @@ function Home() {
       });
     return () => { cancelled = true; };
   }, [reloadTick]);
-
-  // TEMPORARY: log today's 75% test meals once (see data/devSeedToday.js).
-  useEffect(() => { if (repo) seedTodayOnce(repo).catch((e) => console.warn('seedToday failed', e?.message)); }, [repo]);
 
   // Load independent scanner settings (separate from AI assistant gateway settings).
   useEffect(() => {
