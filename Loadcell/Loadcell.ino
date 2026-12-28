@@ -26,7 +26,7 @@ float calFactor = CAL_FACTOR;
 Preferences prefs;
 
 // Load direction: +1 if the raw reading rises when weight is added, -1 if it falls. Flip only this if grams go the wrong way.
-const int LOAD_SIGN = 1;
+const int LOAD_SIGN = -1;
 
 // Startup zero (unchanged behavior: 10 s warm-up, then average 20 readings)
 const uint32_t WARMUP_MS   = 10000;

@@ -110,6 +110,18 @@ class InferenceRecord:
             "total_ms": self.timings_ms.get("total_ms"), "image_urls": self.image_urls(),
         }
 
+    def _decided(self) -> list:
+        return [r for r in self.regions if r.decision and r.decision["pick"] and r.source == "detected"]
+
+    def main_region_id(self) -> Optional[int]:
+        """Exactly one decided food (a slice of pizza) is the main dish. Two or more (hotdog, egg, rice) is a complete meal: no main dish."""
+        d = self._decided()
+        return d[0].id if len(d) == 1 else None
+
+    def meal_type(self) -> Optional[str]:
+        d = self._decided()
+        return None if not d else ("single_dish" if len(d) == 1 else "complete_meal")
+
     def region(self, region_id: int):
         return next((r for r in self.regions if r.id == region_id), None)
 
@@ -123,7 +135,8 @@ class InferenceRecord:
             "inference_settings": self.settings_snapshot,
             "plate": ({**self.plate["geometry"].to_dict(), "input": self.plate["input"]} if self.plate else None),
             "total_weight": self.total_weight,
-            "identity_source": "yolo",    # the segment's food identity is always YOLO's class; MobileNet is comparison only
+            "identity_source": "yolo",    # the per-segment `primary_identity` stays YOLO's; the region-level suggestion is `regions[].decision`
+            "main_region_id": self.main_region_id(), "meal_type": self.meal_type(),
             # Duplicate-resolved foods. Identity is a *suggestion* until the user confirms it; `segments` still lists every raw detection.
             "regions": [r.to_dict(nutrition) for r in self.regions] if nutrition is not None else [],
             "classifier_preprocessing": PREPROCESSING_DESCRIPTION if self.mode == "compare" else None,

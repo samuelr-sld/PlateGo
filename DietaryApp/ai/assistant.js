@@ -4,7 +4,7 @@
 //   the answer is checked against the tool results -> shown with deterministic evidence notes and charts.
 // Nothing here executes model output: the model can only name one of the six read-only tools.
 import { NUTRIENTS, addDays } from '../domain/meal.js';
-import { periodRange, previousRange, daysBetween, UNSUPPORTED_PATTERNS } from '../domain/analytics.js';
+import { periodRange, previousRange, daysBetween, isDayKey, UNSUPPORTED_PATTERNS } from '../domain/analytics.js';
 import { TOOL_DEFINITIONS } from '../domain/nutritionTools.js';
 
 export const MAX_ROUNDS = 4;      // model calls per question; then a deterministic answer
@@ -12,18 +12,51 @@ export const HISTORY_MESSAGES = 6; // earlier chat messages sent as context
 const NUDGE = '[PlateGo] ';        // marks app-written corrections so they are never mistaken for the question
 const LABEL = { calories: 'calories', protein: 'protein', carbs: 'carbohydrates', fat: 'fat' };
 const UNIT = { calories: 'kcal', protein: 'g', carbs: 'g', fat: 'g' };
+const plural = (n, one, many = `${one}s`) => (n === 1 ? one : many);
 
-// ---- Dates: the model copies these instead of doing date arithmetic.
+export const TOOL_LABELS = {
+  get_nutrition_summary: 'Nutrition summary',
+  compare_periods: 'Period comparison',
+  render_nutrition_chart: 'Nutrition chart',
+  get_food_patterns: 'Food patterns',
+  get_user_preferences: 'Goals & preferences',
+  get_meal_history: 'Meal history',
+};
+
+export const formatToolsUsed = (tools = []) => {
+  const labels = [...new Set((Array.isArray(tools) ? tools : []).map((t) => TOOL_LABELS[t]).filter(Boolean))];
+  return labels.length ? `Used ${labels.join(' · ')}` : '';
+};
+
+// ---- Dates: conversational formatting for answers; ISO dates retained in tool digests for grounding.
 
 const weekday = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long' });
+const MONTH_LONG = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long' });
+
+export const humanDate = (k) => {
+  if (!isDayKey(k)) return String(k ?? '');
+  return new Date(`${k}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' });
+};
+
+// Replaces numeric dates (YYYY-MM-DD or MM-DD-YY / MM/DD/YY) in assistant text with "December 12" style dates.
+export const humanizeAnswerDates = (text) => String(text ?? '')
+  .replace(/\b(\d{4})[‐\-―−](\d{2})[‐\-―−](\d{2})\b/g, (m, y, mo, d) => {
+    const k = `${y}-${mo}-${d}`;
+    return isDayKey(k) ? humanDate(k) : m;
+  })
+  .replace(/\b(\d{1,2})([/-])(\d{1,2})\2(\d{2}|\d{4})\b/g, (m, mo, _sep, d, yr) => {
+    const y = yr.length === 2 ? `20${yr}` : yr;
+    const k = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    return isDayKey(k) ? humanDate(k) : m;
+  });
 
 export const rangeLabel = (from, to) => {
-  if (from === to) return `${weekday(from)} ${from}`;
+  if (from === to) return `${weekday(from)}, ${humanDate(from)}`;
   const w = periodRange('week', from);
-  if (w.from === from && w.to === to) return `calendar week Mon ${from} to Sun ${to}`;
+  if (w.from === from && w.to === to) return `week of ${humanDate(from)} to ${humanDate(to)}`;
   const m = periodRange('month', from);
-  if (m.from === from && m.to === to) return `calendar month ${from.slice(0, 7)}`;
-  return `${from} to ${to} (${daysBetween(from, to) + 1} days)`;
+  if (m.from === from && m.to === to) return MONTH_LONG(from);
+  return `${humanDate(from)} to ${humanDate(to)} (${daysBetween(from, to) + 1} days)`;
 };
 
 // Unsupported pattern types stay valid in the contract (they return an explanation) but are not advertised:
@@ -45,8 +78,13 @@ export const periodExamples = (today) => {
   };
 };
 
-export const systemPrompt = (today) => `You are PlateGo's nutrition assistant. You explain the user's own logged meals.
-Today is ${weekday(today)} ${today}. Calendar weeks run Monday to Sunday.
+export const systemPrompt = (today, displayName = null) => {
+  const cleanName = typeof displayName === 'string' ? displayName.trim().replace(/\s+/g, ' ') : '';
+  const nameLine = cleanName
+    ? `\nThe user's preferred name is ${cleanName}. Address them by name naturally when it fits, not in every reply.`
+    : '';
+  return `You are PlateGo's nutrition assistant. You explain the user's own logged meals.
+Today is ${weekday(today)} ${today}. Calendar weeks run Monday to Sunday.${nameLine}
 "period" must be exactly day, week, month or custom. Copy these arguments:
 ${Object.entries(periodExamples(today)).map(([k, v]) => `- ${k}: ${JSON.stringify(v)}`).join('\n')}
 Leave out optional arguments you do not need (never send null).
@@ -78,7 +116,10 @@ Rules:
 - Suggestions are general healthy-eating ideas that respect the user's diets and excluded foods, not medical advice. No amounts in suggestions.
 - To show a chart, call render_nutrition_chart; the app draws it. Do not describe chart code.
 - If a tool returns an error, fix the arguments or say what you could not read. Do not use other results instead.
+- Write in a warm, natural, conversational tone without technical jargon.
+- Write dates conversationally (like "December 12" or "September 15"), never as YYYY-MM-DD or MM-DD-YY.
 - Answers: at most 120 words, plain text, no tables.`;
+};
 
 // ---- Bounded tool results for the model (ids and evidence lists become counts).
 
@@ -103,21 +144,21 @@ export const digest = (name, r) => {
       ...extra,
     };
     case 'compare_periods': return {
-      current: { period: rangeLabel(d.current.from, d.current.to), mealCount: d.current.mealCount },
-      previous: { period: rangeLabel(d.previous.from, d.previous.to), mealCount: d.previous.mealCount },
+      current: { period: rangeLabel(d.current.from, d.current.to), from: d.current.from, to: d.current.to, mealCount: d.current.mealCount },
+      previous: { period: rangeLabel(d.previous.from, d.previous.to), from: d.previous.from, to: d.previous.to, mealCount: d.previous.mealCount },
       perDayAverages: d.nutrients, averageBasis: d.basis, ...extra,
     };
     case 'get_food_patterns': return {
-      period: rangeLabel(d.from, d.to),
+      period: rangeLabel(d.from, d.to), from: d.from, to: d.to,
       patterns: d.patterns.map(({ evidence, ...p }) => ({ ...p, ...(evidence.matchedNames && { matchedNames: evidence.matchedNames }) })),
       ...extra,
     };
     case 'get_meal_history': return {
-      period: rangeLabel(d.from, d.to), totalMeals: d.totalMeals, shown: Math.min(d.meals.length, 15),
+      period: rangeLabel(d.from, d.to), from: d.from, to: d.to, totalMeals: d.totalMeals, shown: Math.min(d.meals.length, 15),
       meals: d.meals.slice(0, 15).map(({ id, ...m }) => m), ...extra,
     };
     case 'render_nutrition_chart': {
-      if (d.type === 'pie') return { chart: 'pie', period: rangeLabel(d.from, d.to), slices: d.slices, basedOnMeals: d.basedOnMeals, excludedMeals: d.excludedMeals };
+      if (d.type === 'pie') return { chart: 'pie', period: rangeLabel(d.from, d.to), from: d.from, to: d.to, slices: d.slices, basedOnMeals: d.basedOnMeals, excludedMeals: d.excludedMeals };
       const known = d.points.filter((p) => p.value != null);
       const pick = (better) => known.reduce((a, p) => (!a || better(p.value, a.value) ? p : a), null);
       const point = (p) => p && { date: p.key, value: p.value, ...(p.lowerBound && { atLeast: true }) };
@@ -258,7 +299,7 @@ const describeOne = (name, d, metric) => {
       const goals = Object.entries(d.goals ?? {}).filter(([n, g]) => shown.includes(n) && g.pctOfGoal != null)
         .map(([n, g]) => `${LABEL[n]} ${g.lowerBound ? 'at least ' : ''}${g.pctOfGoal}% of your ${g.goal} ${UNIT[n]} goal`);
       return [
-        `${cap(d.period)}: ${d.mealCount} meal(s) on ${d.loggedDays} day(s). Total ${list(totals)}.`,
+        `${cap(d.period)}: ${d.mealCount} ${plural(d.mealCount, 'meal')} on ${d.loggedDays} ${plural(d.loggedDays, 'day')}. Total ${list(totals)}.`,
         avg && `Average per ${d.averageBasis === 'calendar_days' ? 'calendar' : 'logged'} day: ${list(avg)}.`,
         goals.length && `${cap(list(goals))}.`,
       ].filter(Boolean).join(' ');
@@ -277,22 +318,22 @@ const describeOne = (name, d, metric) => {
       const excl = d.patterns.filter((p) => p.type === 'exclusion_matches');
       const goal = d.patterns.filter((p) => p.type === 'goal_adherence');
       return [
-        freq.length ? `Most often logged (${d.period}): ${list(freq.map((p) => `${p.food} (${p.mealCount} meals)`))}.` : `No food was logged more than once in ${d.period}.`,
-        ...goal.map((p) => `${cap(LABEL[p.nutrient])} was above your goal on ${p.daysAbove} day(s) and at or below it on ${p.daysAtOrBelow}.`),
-        ...excl.map((p) => `"${p.term}" appears in ${p.mealCount} logged meal name(s).`),
+        freq.length ? `Most often logged (${d.period}): ${list(freq.map((p) => `${p.food} (${p.mealCount} ${plural(p.mealCount, 'meal')})`))}.` : `No food was logged more than once in ${d.period}.`,
+        ...goal.map((p) => `${cap(LABEL[p.nutrient])} was above your goal on ${p.daysAbove} ${plural(p.daysAbove, 'day')} and at or below it on ${p.daysAtOrBelow}.`),
+        ...excl.map((p) => `"${p.term}" appears in ${p.mealCount} logged meal ${plural(p.mealCount, 'name')}.`),
       ].join(' ');
     }
     case 'get_meal_history': {
       if (!d.totalMeals) return `No meals are logged for ${d.period}.`;
-      const recent = d.meals.slice(0, 5).map((m) => `${m.dayKey} ${m.category}: ${m.foods.map((f) => f.name).join(', ')} (${value(m.totals.calories, 'calories')})`);
-      return `${d.totalMeals} meal(s) logged for ${d.period}. Most recent: ${recent.join('; ')}.`;
+      const recent = d.meals.slice(0, 5).map((m) => `${humanDate(m.dayKey)} ${m.category}: ${m.foods.map((f) => f.name).join(', ')} (${value(m.totals.calories, 'calories')})`);
+      return `${d.totalMeals} ${plural(d.totalMeals, 'meal')} logged for ${d.period}. Most recent: ${recent.join('; ')}.`;
     }
     case 'render_nutrition_chart': {
-      if (d.chart === 'pie') return d.slices ? `Energy split for ${d.period}: ${list(d.slices.map((s) => `${LABEL[s.key]} ${s.pct}%`))} (from ${d.basedOnMeals} meal(s) with known macros).` : `Not enough meals with known carbs, protein and fat in ${d.period} for a split.`;
+      if (d.chart === 'pie') return d.slices ? `Energy split for ${d.period}: ${list(d.slices.map((s) => `${LABEL[s.key]} ${s.pct}%`))} (from ${d.basedOnMeals} ${plural(d.basedOnMeals, 'meal')} with known macros).` : `Not enough meals with known carbs, protein and fat in ${d.period} for a split.`;
       if (!d.highest) return `Nothing is logged for ${d.period}.`;
       const each = d.valueKind === 'total' ? 'day' : 'period';
-      const pt = (p) => `${p.atLeast ? 'at least ' : ''}${p.value} ${d.unit} on ${p.date}`;
-      return `${cap(LABEL[d.metric])} per ${each}, ${d.period}: highest ${pt(d.highest)}, lowest ${pt(d.lowest)}.${d.bucketsWithNothingLogged ? ` ${d.bucketsWithNothingLogged} ${each}(s) with nothing logged.` : ''}`;
+      const pt = (p) => `${p.atLeast ? 'at least ' : ''}${p.value} ${d.unit} on ${humanDate(p.date)}`;
+      return `${cap(LABEL[d.metric])} per ${each}, ${d.period}: highest ${pt(d.highest)}, lowest ${pt(d.lowest)}.${d.bucketsWithNothingLogged ? ` ${d.bucketsWithNothingLogged} ${plural(d.bucketsWithNothingLogged, each)} with nothing logged.` : ''}`;
     }
     case 'get_user_preferences': {
       const goals = NUTRIENTS.filter((n) => d.goals[n] != null).map((n) => `${LABEL[n]} ${d.goals[n]} ${UNIT[n]}`);
@@ -327,14 +368,14 @@ export const evidenceNotes = (calls) => {
   const notes = new Set();
   for (const { name, digest: d } of calls) {
     if (d.error) continue;
-    if (d.period) notes.add(`${cap(d.period)} · from your on-device diary`);
+    if (d.period) notes.add(cap(d.period));
     if (d.current) notes.add(`${cap(d.current.period)} vs ${d.previous.period}`);
-    for (const [n, k] of Object.entries(d.mealsWithUnknown ?? {})) notes.add(`${cap(LABEL[n])} unknown in ${k} meal(s): totals are lower bounds`);
-    if (d.sampleMeals) notes.add(`Includes ${d.sampleMeals} SAMPLE demo meal(s)`);
-    if (d.scanEstimatedMeals) notes.add(`${d.scanEstimatedMeals} meal(s) are camera scan estimates`);
-    if (d.userCorrectedScans) notes.add(`${d.userCorrectedScans} scanned meal(s) corrected by you`);
-    if (d.daysWithNothingLogged) notes.add(`${d.daysWithNothingLogged} day(s) with nothing logged (not counted as zero)`);
-    if (d.undatedMealsExcluded) notes.add(`${d.undatedMealsExcluded} undated meal(s) not included`);
+    for (const [n, k] of Object.entries(d.mealsWithUnknown ?? {})) notes.add(`${cap(LABEL[n])} unknown in ${k} ${plural(k, 'meal')}: totals may be higher`);
+    if (d.sampleMeals) notes.add(`Includes ${d.sampleMeals} sample ${plural(d.sampleMeals, 'meal')}`);
+    if (d.scanEstimatedMeals) notes.add(`${d.scanEstimatedMeals} ${plural(d.scanEstimatedMeals, 'meal')} ${d.scanEstimatedMeals === 1 ? 'is a' : 'are'} camera scan ${plural(d.scanEstimatedMeals, 'estimate')}`);
+    if (d.userCorrectedScans) notes.add(`${d.userCorrectedScans} scanned ${plural(d.userCorrectedScans, 'meal')} edited by you`);
+    if (d.daysWithNothingLogged) notes.add(`${d.daysWithNothingLogged} ${plural(d.daysWithNothingLogged, 'day')} with nothing logged (not counted as zero)`);
+    if (d.undatedMealsExcluded) notes.add(`${d.undatedMealsExcluded} undated ${plural(d.undatedMealsExcluded, 'meal')} not included`);
     if (name === 'compare_periods' && NUTRIENTS.some((n) => !d.perDayAverages[n].comparable)) notes.add('Some nutrients are not comparable: no data or unknown values');
     if (d.points?.some((p) => p.atLeast)) notes.add('Faded bars: some values unknown');
   }
@@ -404,8 +445,9 @@ export const parseReply = (content) => {
 // provider: see providers.js. tools: createNutritionTools(...). history: [{ role, content }] of earlier turns.
 // fallbackProvider: deterministic provider used when `provider` fails or misbehaves. Rethrows only cancellation.
 // Returns { text, facts?, charts, notes, source, model, notice, errorCode, followUps, trace }.
-export const ask = async ({ provider, fallbackProvider, tools, question, history = [], today, signal, requestId = 'q' }) => {
-  const sys = systemPrompt(today);
+export const ask = async ({ provider, fallbackProvider, tools, question, history = [], today, displayName = null, signal, requestId = 'q' }) => {
+  const cleanName = typeof displayName === 'string' ? displayName.trim().replace(/\s+/g, ' ') : '';
+  const sys = systemPrompt(today, cleanName);
   const messages = [{ role: 'system', content: sys }, ...history.slice(-HISTORY_MESSAGES), { role: 'user', content: question }];
   const calls = [];
   const trace = { rounds: 0, invalidReplies: 0, toolErrors: 0, nudges: 0, duplicates: 0, ms: 0 };
@@ -413,18 +455,25 @@ export const ask = async ({ provider, fallbackProvider, tools, question, history
   let model = null;
 
   const traceNow = () => ({ ...trace, tools: calls.map((c) => `${c.name}${c.result.ok ? '' : `!${c.result.error.code}`}`), ms: Date.now() - started });
-  const finish = (answer, source, extra = {}) => ({
-    text: answer, source, model,
-    charts: calls.filter((c) => c.name === 'render_nutrition_chart' && c.result.ok).map((c) => c.result.data),
-    notes: evidenceNotes(calls),
-    followUps: FOLLOW_UPS[calls.find((c) => c.result.ok)?.name] ?? ['Analyze my week', 'Suggest a meal'],
-    trace: traceNow(),
-    ...extra,
-  });
+  const finish = (answer, source, extra = {}) => {
+    const greeted = source === 'fallback' && cleanName && history.length === 0 && !/^(?:hi|hello)\b/i.test(answer)
+      ? `Hi ${cleanName} — ${answer}`
+      : answer;
+    return {
+      text: humanizeAnswerDates(greeted), source, model,
+      tools: [...new Set(calls.filter((c) => c.result.ok).map((c) => c.name))],
+      charts: calls.filter((c) => c.name === 'render_nutrition_chart' && c.result.ok).map((c) => c.result.data),
+      notes: evidenceNotes(calls),
+      followUps: FOLLOW_UPS[calls.find((c) => c.result.ok)?.name] ?? ['Analyze my week', 'Suggest a meal'],
+      trace: traceNow(),
+      ...extra,
+      ...(extra.facts != null && { facts: humanizeAnswerDates(extra.facts) }),
+    };
+  };
 
   const fallback = async (notice, errorCode) => {
     if (!fallbackProvider || fallbackProvider === provider) return finish(describe(question, calls), 'fallback', { notice, errorCode });
-    const r = await ask({ provider: fallbackProvider, tools, question, history, today, signal, requestId });
+    const r = await ask({ provider: fallbackProvider, tools, question, history, today, displayName, signal, requestId });
     return { ...r, source: 'fallback', notice, errorCode, trace: { ...traceNow(), fallback: r.trace } };
   };
 
@@ -439,7 +488,7 @@ export const ask = async ({ provider, fallbackProvider, tools, question, history
       res = await provider.chat({ messages, json: true, signal, requestId: `${requestId}-${round}` });
     } catch (e) {
       if (e?.code === 'cancelled' || signal?.aborted) throw e;
-      return fallback(e?.message ?? 'The AI could not answer.', e?.code ?? 'unknown');
+      return fallback(e?.message ?? 'Could not reach the assistant right now, so I answered directly from your meal log.', e?.code ?? 'unknown');
     }
     if (signal?.aborted) throw Object.assign(new Error('Request cancelled.'), { code: 'cancelled' });
     trace.rounds++;
@@ -479,16 +528,16 @@ export const ask = async ({ provider, fallbackProvider, tools, question, history
       const clash = provider.id !== 'offline' && SUGGEST.test(question.toLowerCase()) ? preferenceConflicts(reply.answer, prefs) : [];
       if (clash.length) {
         trace.rejectedAnswer = reply.answer;
-        return fallback(`The AI suggested foods that conflict with your preferences (${clash.slice(0, 3).join(', ')}), so these ideas come from PlateGo instead.`, 'preference_conflict');
+        return fallback(`Skipped ideas with ${clash.slice(0, 3).join(', ')} to match your preferences.`, 'preference_conflict');
       }
       const bad = ungroundedNumbers(reply.answer, [question, ...history.map((m) => m.content), ...calls.map((c) => c.digest)], [sys]);
       // `facts`: the same results in deterministic words, shown beside the model's wording.
       if (!bad.length) return provider.id === 'offline' ? finish(reply.answer, 'fallback') : finish(reply.answer, 'model', { facts: describe(question, calls) });
       trace.rejectedAnswer = reply.answer;
-      return fallback(`The AI answer contained numbers that are not in your diary (${bad.slice(0, 3).join(', ')}), so this answer was built from your data instead.`, 'ungrounded');
+      return fallback(`Double-checked against your meal log (${bad.slice(0, 3).join(', ')} didn't match), so I answered directly from your diary.`, 'ungrounded');
     }
     trace.invalidReplies++;
     nudge('Reply with exactly one JSON object: {"tool": ..., "arguments": ...} or {"answer": ...}.', false);
   }
-  return fallback('The AI did not finish within the allowed steps, so this answer was built from your data.', 'max_rounds');
+  return fallback('Answered directly from your meal log.', 'max_rounds');
 };

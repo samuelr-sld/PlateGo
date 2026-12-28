@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   validatePlateRegistration, needsPlateChoice, platePickerOptions, formatPlateDiameter, normalizePlateArea,
+  SHUTDOWN_CONFIRM, SHUTDOWN_MESSAGES, describeShutdownError, requestScannerShutdown,
 } from './plates.js';
 import { createScanClient, plateImageSource } from '../data/scanClient.js';
 
@@ -136,4 +137,95 @@ test('plateImageSource builds authenticated image sources and returns null when 
     { uri: 'http://laptop:8000/api/plates/p1/image', headers: { Authorization: 'Bearer tok' } }
   );
   assert.equal(client.plateImageSource(null), null);
+});
+
+test('createScanClient.shutdownScanner handles 202, 401, 404, and 405 with Bearer token and no body', async () => {
+  const seen = [];
+  let nextStatus = 202;
+  let nextBody = { status: 'shutting_down' };
+  const client = createScanClient({
+    baseUrl: 'http://pi:8000',
+    token: 'tok-pi',
+    fetchImpl: async (url, init) => {
+      seen.push({ url, method: init.method, body: init.body, auth: init.headers.Authorization });
+      return {
+        ok: nextStatus >= 200 && nextStatus < 300,
+        status: nextStatus,
+        json: async () => nextBody,
+      };
+    },
+  });
+
+  const okRes = await client.shutdownScanner();
+  assert.deepEqual(okRes, { status: 'shutting_down' });
+  assert.deepEqual(seen[0], {
+    url: 'http://pi:8000/api/system/shutdown',
+    method: 'POST',
+    body: undefined,
+    auth: 'Bearer tok-pi',
+  });
+
+  nextStatus = 401;
+  nextBody = { error: { code: 'unauthorized', message: 'Invalid token' } };
+  await assert.rejects(
+    client.shutdownScanner(),
+    (err) => err.status === 401 && /Invalid token/.test(err.message)
+  );
+
+  nextStatus = 404;
+  nextBody = { error: { message: 'Not found' } };
+  await assert.rejects(
+    client.shutdownScanner(),
+    (err) => err.status === 404 && describeShutdownError(err) === SHUTDOWN_MESSAGES.unsupported
+  );
+
+  nextStatus = 405;
+  nextBody = {};
+  await assert.rejects(
+    client.shutdownScanner(),
+    (err) => err.status === 405 && describeShutdownError(err) === SHUTDOWN_MESSAGES.unsupported
+  );
+});
+
+test('requestScannerShutdown confirms before shutting down and maps outcomes', async () => {
+  let confirmArg = null;
+  let called = 0;
+  const cancelled = await requestScannerShutdown({
+    confirm: async (opts) => { confirmArg = opts; return false; },
+    shutdown: async () => { called += 1; },
+  });
+  assert.deepEqual(confirmArg, SHUTDOWN_CONFIRM);
+  assert.equal(confirmArg.message, 'To turn it on again you must unplug its power and plug it back in.');
+  assert.equal(confirmArg.cancelLabel, 'Cancel');
+  assert.equal(confirmArg.confirmLabel, 'Turn off');
+  assert.equal(called, 0);
+  assert.deepEqual(cancelled, { status: 'cancelled' });
+
+  const ok = await requestScannerShutdown({
+    confirm: async () => true,
+    shutdown: async () => { called += 1; return { status: 'shutting_down' }; },
+  });
+  assert.equal(called, 1);
+  assert.deepEqual(ok, {
+    status: 'shutting_down',
+    message: 'Scanner is turning off. Wait 20 seconds before unplugging it.',
+  });
+
+  const unsupported = await requestScannerShutdown({
+    confirm: async () => true,
+    shutdown: async () => { const err = new Error('scan API 404'); err.status = 404; throw err; },
+  });
+  assert.deepEqual(unsupported, {
+    status: 'error',
+    message: "This scanner can't be turned off from the app.",
+  });
+
+  const offline = await requestScannerShutdown({
+    confirm: async () => true,
+    shutdown: async () => { throw new TypeError('Network request failed'); },
+  });
+  assert.deepEqual(offline, {
+    status: 'error',
+    message: SHUTDOWN_MESSAGES.offline,
+  });
 });

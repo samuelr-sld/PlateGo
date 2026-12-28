@@ -102,7 +102,7 @@ const aggregateItems = (items = []) => {
   return { totalFoods, sums, missing };
 };
 
-// Meal-level summary across items. Any food missing a field makes the meal's total unknown (null), never partial.
+// Meal-level summary across items. Sums foods that have known values; unknown only when no food has data.
 export const mealMicroSummary = (items = []) => {
   const { totalFoods, sums, missing } = aggregateItems(items);
   const nutrients = {};
@@ -111,14 +111,14 @@ export const mealMicroSummary = (items = []) => {
     const missingFoods = missing[k];
     const knownFoods = totalFoods - missingFoods;
     const incomplete = totalFoods > 0 && missingFoods > 0;
-    const total = totalFoods === 0 || missingFoods > 0 ? null : round1(sums[k]);
+    const total = knownFoods === 0 ? null : round1(sums[k]);
     if (total != null) completeCount++;
     nutrients[k] = { total, knownFoods, missingFoods, totalFoods, incomplete };
   }
   return { totalFoods, completeCount, nutrients };
 };
 
-// Period-level micronutrient totals across live meals within [from, to]. Strict unknown propagation across all foods.
+// Period-level micronutrient totals across live meals within [from, to]. Sums foods that have known values.
 export const summarizeMicronutrients = (meals = [], { from, to }) => {
   const inRange = meals.filter(
     (m) => m.deletedAt == null && m.dayKey != null && m.dayKey >= from && m.dayKey <= to
@@ -132,7 +132,7 @@ export const summarizeMicronutrients = (meals = [], { from, to }) => {
     const missingFoods = missing[k];
     const knownFoods = totalFoods - missingFoods;
     const incomplete = totalFoods > 0 && missingFoods > 0;
-    const total = totalFoods === 0 || missingFoods > 0 ? null : round1(sums[k]);
+    const total = knownFoods === 0 ? null : round1(sums[k]);
     const perLoggedDay = total == null || !loggedDays ? null : round1(sums[k] / loggedDays);
     nutrients[k] = { total, perLoggedDay, knownFoods, missingFoods, totalFoods, incomplete };
   }
@@ -140,8 +140,6 @@ export const summarizeMicronutrients = (meals = [], { from, to }) => {
 };
 
 export const formatMicroValue = (entry, unit) => {
-  if (!entry) return '—';
-  if (entry.incomplete) return `incomplete: ${entry.missingFoods} ${entry.missingFoods === 1 ? 'food' : 'foods'} missing`;
-  if (entry.total == null) return '—';
+  if (!entry || entry.total == null) return '—';
   return `${entry.total} ${unit}`;
 };

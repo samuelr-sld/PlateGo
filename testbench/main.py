@@ -4,6 +4,8 @@ from __future__ import annotations
 import hmac
 import logging
 import math
+import subprocess
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from dataclasses import replace
@@ -25,6 +27,7 @@ from .config import MODES, Settings
 from .evaluation import FeedbackError, build_summary, make_feedback
 from .ingest import ImageValidationError, check_filename
 from .model_loader import ModelLoadError, load_models
+from .identity import auto_confirm
 from . import plate_session
 from .meal_log import MealLog
 from .nutrition import NutritionService, norm_label
@@ -128,6 +131,10 @@ class AutoPlateIn(BaseModel):
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
+def _power_off() -> None:
+    subprocess.run(["sudo", "-n", "shutdown", "-h", "now"], check=False)
+
+
 def create_app(settings: Settings | None = None, pipeline=None, nutrition: NutritionService | None = None,
                camera: CameraService | None = None) -> FastAPI:
     """`pipeline` lets tests inject a fake; when omitted the real checkpoints are loaded once at startup.
@@ -216,6 +223,7 @@ def create_app(settings: Settings | None = None, pipeline=None, nutrition: Nutri
         if not ok:
             raise RuntimeError("Could not encode the captured frame")
         record = pipe.process_upload(buf.tobytes(), f"scale_{scan['scan_id']}.jpg", None)
+        auto_confirm(record, nutri)
         if record.status == "failed":
             raise RuntimeError(record.error)
         store.add(record)
@@ -302,11 +310,20 @@ def create_app(settings: Settings | None = None, pipeline=None, nutrition: Nutri
             # Reachable from the Wi-Fi: only the scan routes, and only with the token. The rest of the testbench stays laptop-only.
             # The laptop itself counts as local even when it browses to its own Wi-Fi address (client IP == the address it connected to).
             if request.client and request.client.host not in ("127.0.0.1", "::1", (request.scope.get("server") or (None,))[0]):
-                if not request.url.path.startswith(("/api/scale/", "/api/scans/", "/api/plates", "/api/sync/")):
+                if not request.url.path.startswith(("/api/system/", "/api/scale/", "/api/scans/", "/api/plates", "/api/sync/")):
                     return JSONResponse(_error_body("forbidden", "Only the scan, plate and sync APIs are available over the network."), status_code=403)
                 if not hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {pairing}".encode()):
                     return JSONResponse(_error_body("unauthorized", "Missing or wrong pairing token."), status_code=401)
             return await call_next(request)
+
+        if settings.allow_shutdown:
+            @app.post("/api/system/shutdown", status_code=202)
+            def shutdown(request: Request):
+                # Checked here too: the guard above lets the machine itself through without a token.
+                if not hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {pairing}".encode()):
+                    return JSONResponse(_error_body("unauthorized", "Missing or wrong pairing token."), status_code=401)
+                threading.Timer(1.0, _power_off).start()      # let this reply reach the phone first
+                return {"status": "shutting_down"}
 
     @app.middleware("http")
     async def _body_size_guard(request: Request, call_next):
@@ -371,6 +388,7 @@ def create_app(settings: Settings | None = None, pipeline=None, nutrition: Nutri
                 items.append({"filename": name, "status": "failed", "result_id": record.result_id, "result": None,
                               "error": {"code": "inference_failed", "message": record.error, "http_status": 500}})
                 continue
+            auto_confirm(record, nutri)
             try:
                 store.add(record)
             except ResultTooLarge as exc:

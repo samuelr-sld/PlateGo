@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   THEME_MODES, THEME_STORAGE_KEY, normalizeThemeMode, resolveColorScheme,
 } from './themeLogic.js';
-import { TAB_KEYS, TABS, clampTabOffset, resolveBackAction, resolveDraggedTabIndex, nextTabBarHidden, swipeTabBarHidden } from './navLogic.js';
+import { TAB_KEYS, TABS, clampTabOffset, resolveBackAction, resolveDraggedTabIndex } from './navLogic.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const UI_DIR = path.join(ROOT, 'ui');
@@ -75,7 +75,7 @@ test('Bug #2: Home Plates button meets 48dp touch target, Icon Svg ignores point
   assert.match(appSrc, /activeTab\s*===\s*'plates'[\s\S]*?<PlatesScreen/);
 });
 
-test('Bug #3: Theme elevated surfaces, dark-first near-black palette, and floating glass TabBar with clearance tokens', () => {
+test('Bug #3: Theme elevated surfaces, dark-first near-black palette, and fixed flush icon-only TabBar with clearance tokens', () => {
   const themeSrc = fs.readFileSync(path.join(UI_DIR, 'theme.js'), 'utf8');
   assert.match(themeSrc, /lightTheme\s*=\s*\{[\s\S]*?elevated:\s*'#FFFFFF'/);
   assert.match(themeSrc, /darkTheme\s*=\s*\{[\s\S]*?background:\s*'#050505'/);
@@ -87,8 +87,21 @@ test('Bug #3: Theme elevated surfaces, dark-first near-black palette, and floati
   const clearConst = glassSrc.match(/export\s+const\s+TAB_BAR_CLEARANCE\s*=\s*(\d+)/);
   assert.ok(dockConst && Number(dockConst[1]) >= 72, 'ui/glass.js must export DOCK_HEIGHT >= 72');
   assert.ok(tabConst && Number(tabConst[1]) >= 56, 'ui/glass.js must export TAB_BAR_HEIGHT >= 56');
-  assert.ok(clearConst && Number(clearConst[1]) >= 96, 'ui/glass.js must export TAB_BAR_CLEARANCE >= 96');
+  assert.ok(clearConst && Number(clearConst[1]) >= 72, 'ui/glass.js must export TAB_BAR_CLEARANCE >= 72');
   assert.match(glassSrc, /<BlurView\b[\s\S]*?colors\.glass\.intensity/);
+  assert.match(glassSrc, /tabFixedWrap[\s\S]*?backgroundColor:\s*colors\.background/, 'TabBar must sit flush with colors.background');
+  assert.match(glassSrc, /colors\.tabBar\.activePill/, 'TabBar active pill must use colors.tabBar.activePill');
+  const tabItemBlock = glassSrc.match(/const TabItem\s*=[\s\S]*?export const TabBar\b/)?.[0] ?? '';
+  assert.doesNotMatch(tabItemBlock, /<Text\b/, 'TabItem must be icons-only with no text labels');
+  const tabBarBlock = glassSrc.match(/export const TabBar\s*=[\s\S]*?export const Dock\b/)?.[0] ?? '';
+  assert.doesNotMatch(tabBarBlock, /<GlassSurface\b/, 'TabBar must not use GlassSurface');
+  for (const { name, src } of readUiSources()) {
+    assert.doesNotMatch(
+      src,
+      /\b(?:useTabBarAutoHide|useTabBarSwipe|useTabBarHidden|TAB_BAR_SLIDE|nextTabBarHidden|swipeTabBarHidden)\b/,
+      `Removed auto-hide/swipe tab bar symbol found in ${name}`,
+    );
+  }
 
   const appSrc = fs.readFileSync(path.join(ROOT, 'App.js'), 'utf8');
   assert.match(appSrc, /<TabBar[\s\S]*?active=\{activeTab\}[\s\S]*?onSelect=\{setActiveTab\}/);
@@ -162,6 +175,17 @@ test('Redesign palette & theme logic: light/dark tokens, BLACK on green buttons,
   assert.match(themeSrc, /controlInset:\s*\[/);
   assert.match(themeSrc, /primaryInset:\s*\[/);
   assert.match(themeSrc, /pillActive:/);
+  assert.match(themeSrc, /tabBar:\s*\{/);
+  assert.match(themeSrc, /activePill:/);
+  assert.match(themeSrc, /activeIcon:/);
+  assert.match(themeSrc, /inactiveIcon:/);
+  assert.match(themeSrc, /tabIcon:\s*\d+/);
+  assert.match(themeSrc, /tabPress:\s*\d+/);
+  assert.match(themeSrc, /nutritionText:/);
+  assert.match(themeSrc, /export const lightNutritionText\b/);
+  assert.match(themeSrc, /export const darkNutritionText\b/);
+  assert.match(themeSrc, /pressIn:\s*\d+/);
+  assert.match(themeSrc, /pressOut:\s*\d+/);
   assert.match(themeSrc, /export const ThemeProvider\b/);
   assert.match(themeSrc, /export const useTheme\b/);
   assert.match(fs.readFileSync(path.join(ROOT, 'App.js'), 'utf8'), /<ThemeProvider>/);
@@ -180,6 +204,9 @@ test('Redesign Phase 3 shared motion & components: exports FadeInUp, SpringPress
   assert.doesNotMatch(motionSrc, /stopColor=\{colors\.glow\.ringHalo\}/, 'SVG Stop must not pass rgba() ringHalo directly');
   assert.match(motionSrc, /export const SegmentedControl[\s\S]*?segW\.value <= 0[\s\S]*?withTiming\(/, 'SegmentedControl must snap on mount and glide with withTiming');
   assert.doesNotMatch(motionSrc, /export const SegmentedControl[\s\S]*?withSpring\(/, 'SegmentedControl must not bounce with withSpring');
+  assert.match(motionSrc, /export const SpringPress[\s\S]*?withTiming\(/, 'SpringPress must use non-bouncing ease-out withTiming');
+  assert.doesNotMatch(motionSrc, /\bwithSpring\(/, 'Everyday motion primitives must not bounce with withSpring');
+  assert.match(motionSrc, /segBtn:\s*\{[\s\S]*?minHeight:\s*44/, 'SegmentedControl buttons must be >= 44dp tall');
 
   const glassSrc = fs.readFileSync(path.join(UI_DIR, 'glass.js'), 'utf8');
   for (const name of [
@@ -202,7 +229,14 @@ test('Redesign Phase 3 shared motion & components: exports FadeInUp, SpringPress
   assert.doesNotMatch(glassSrc, /withSpring\(1\.06/, 'TabItem must not scale icon up/down on selection');
   assert.match(glassSrc, /PanResponder\.create\(/, 'TabBar must support PanResponder hold-and-drag-and-drop');
   assert.match(glassSrc, /onPanResponderTerminate:/, 'TabBar drag must clean up on gesture interruption');
-  assert.match(glassSrc, /tabActiveSlide:\s*\{[\s\S]*?top:\s*6,[\s\S]*?bottom:\s*6,/, 'tabActiveSlide must have symmetric top/bottom inset');
+  assert.match(glassSrc, /tabActiveSlide:\s*\{[\s\S]*?top:\s*2,[\s\S]*?bottom:\s*2,/, 'tabActiveSlide must have symmetric top/bottom inset');
+  const animTabBlock = glassSrc.match(/const AnimatedTabIcon\s*=[\s\S]*?export const TabBar\b/)?.[0] ?? '';
+  assert.match(animTabBlock, /1 - activeProg\.value/, 'AnimatedTabIcon must cross-fade outline and filled layers');
+  assert.match(animTabBlock, /prevActiveRef/, 'AnimatedTabIcon must skip icon animation on first mount');
+  assert.match(animTabBlock, /motion\.pressScale/, 'TabItem must scale icon to 0.97 on press');
+  assert.match(animTabBlock, /useMotionReduced\(/, 'Tab icons must honour reduce motion');
+  assert.match(animTabBlock, /withTiming\(/, 'Tab icons must animate with ease-out withTiming');
+  assert.doesNotMatch(animTabBlock, /\b(?:withSpring|withRepeat)\(/, 'Tab icons must not bounce or loop');
   assert.match(glassSrc, /variant === 'hero'\s*\?\s*\{[\s\S]*?borderColor:\s*colors\.border,/, 'Hero Card must use neutral borderColor without green border');
   assert.doesNotMatch(glassSrc, /variant === 'hero'\s*\?\s*\{[^}]*colors\.glow\.heroBorder/, 'Hero Card must not use green heroBorder');
   const compSrc = fs.readFileSync(path.join(UI_DIR, 'components.js'), 'utf8');
@@ -248,8 +282,15 @@ test('Redesign Phase 2: 5 bottom tabs, Android BackHandler stack priority, and e
   assert.doesNotMatch(appSrc, /<PlatesScreen[^>]*onClose=/);
   assert.match(appSrc, /<PreferencesForm[\s\S]*?prefs=\{prefs\}[\s\S]*?\/>/);
   assert.doesNotMatch(appSrc, /<PreferencesForm[^>]*onClose=/);
-  assert.match(appSrc, /<BlurTargetView\b[\s\S]*?ref=\{blurTargetRef\}/, 'App must wrap tab content in BlurTargetView');
-  assert.match(appSrc, /<TabBar[\s\S]*?blurTarget=\{blurTargetRef\}/, 'App must pass blurTargetRef to TabBar');
+  assert.doesNotMatch(appSrc, /\bblurTarget\b/, 'App must not pass blurTarget to fixed TabBar');
+  assert.match(appSrc, /<TabBar[\s\S]*?bottom=\{insets\.bottom\}/, 'App must pass insets.bottom to TabBar');
+  assert.match(appSrc, /HoldWhileClosing/, 'App must preserve HoldWhileClosing wrapper');
+  assert.match(appSrc, /shouldShowOnboarding[\s\S]*?shouldOfferSetupBanner/, 'App must wire FR-01 onboarding gate and existing-user banner');
+  const onboardingSrc = fs.readFileSync(path.join(UI_DIR, 'OnboardingScreen.js'), 'utf8');
+  assert.match(onboardingSrc, /useMotionReduced\(/, 'OnboardingScreen must honour reduce motion');
+  assert.match(onboardingSrc, /<OnboardingGlow\b/, 'OnboardingScreen must use OnboardingGlow');
+  assert.match(onboardingSrc, /What should we call you\?/, 'OnboardingScreen must include the Your name step');
+  assert.match(onboardingSrc, /validateDisplayName/, 'OnboardingScreen must validate preferred name');
 
   const dashSrc = fs.readFileSync(path.join(UI_DIR, 'DashboardScreen.js'), 'utf8');
   const mealsSrc = fs.readFileSync(path.join(UI_DIR, 'MealsScreen.js'), 'utf8');
@@ -259,7 +300,7 @@ test('Redesign Phase 2: 5 bottom tabs, Android BackHandler stack priority, and e
   const glassSrc = fs.readFileSync(path.join(UI_DIR, 'glass.js'), 'utf8');
   const themeSrc = fs.readFileSync(path.join(UI_DIR, 'theme.js'), 'utf8');
 
-  assert.match(platesSrc, /TAB_BAR_CLEARANCE/, 'PlatesScreen must clear floating TabBar in tab mode');
+  assert.match(platesSrc, /TAB_BAR_CLEARANCE/, 'PlatesScreen must clear fixed TabBar in tab mode');
   assert.match(platesSrc, /plateImageSource\?\.\(p\.image_url\)/, 'PlatesScreen must resolve saved plate image_url via scanClient');
   assert.match(platesSrc, /plateImageSource\?\.\(reg\.plate\.image_url\)/, 'PlatesScreen must show finished registration plate image');
   assert.match(platesSrc, /resizeMode="contain"/, 'PlateThumbnail must contain cutout PNGs without cropping');
@@ -269,19 +310,76 @@ test('Redesign Phase 2: 5 bottom tabs, Android BackHandler stack priority, and e
   assert.doesNotMatch(platesSrc, /diameterCm|Diameter in cm|mode === 'form'/, 'PlatesScreen must not include upfront form or diameter input');
   assert.match(platesSrc, /client\.startPlateRegistration\(\)/, 'PlatesScreen must start registration directly without upfront payload');
   assert.match(platesSrc, /client\.renamePlate\(/, 'PlatesScreen must save plate name via renamePlate PATCH');
-  assert.match(prefsSrc, /TAB_BAR_CLEARANCE/, 'PreferencesForm must clear floating TabBar in tab mode');
+  assert.match(platesSrc, /Turn off scanner/, 'PlatesScreen must expose the Turn off scanner action');
+  assert.match(platesSrc, /requestScannerShutdown/, 'PlatesScreen must confirm before shutting down scanner');
+  assert.match(platesSrc, /client\.shutdownScanner\(\)/, 'PlatesScreen must call client.shutdownScanner()');
+  assert.match(prefsSrc, /TAB_BAR_CLEARANCE/, 'PreferencesForm must clear fixed TabBar in tab mode');
 
   assert.doesNotMatch(dashSrc, /\bgreeting\(\s*\)/, 'DashboardScreen must pass current hour to greeting()');
-  assert.match(dashSrc, /\bgreeting\([^)]+\)/);
+  assert.match(dashSrc, /\bgreeting\([^\n]*displayName/);
+  assert.match(prefsSrc, /Preferred name/, 'Profile screen must allow editing preferred name');
   assert.match(dashSrc, /<Screen\b[^>]*\bpadded\b/, 'DashboardScreen must enable padded Screen (16 px horizontal padding)');
   assert.match(dashSrc, /<Screen\b[^>]*\btabSafe\b/, 'DashboardScreen must enable tabSafe bottom clearance');
   assert.match(dashSrc, /<Expandable\b[^>]*title="See details"/, 'DashboardScreen must hide details behind Expandable');
   assert.doesNotMatch(dashSrc, /Set daily calorie & macro goals/, 'DashboardScreen must not render the inline set goals link');
+  assert.doesNotMatch(dashSrc, /<StatTile[\s\S]*?fraction=/, 'DashboardScreen macro tiles must not render bar visuals below macros');
   assert.match(mealsSrc, /<Screen\b[^>]*\bpadded\b/, 'MealsScreen must enable padded Screen (16 px horizontal padding)');
   assert.match(mealsSrc, /<Screen\b[^>]*\btabSafe\b/, 'MealsScreen must enable tabSafe bottom clearance');
-  assert.match(mealsSrc, /<SegmentedControl\b/, 'MealsScreen must use SegmentedControl for Yesterday/Today');
+  assert.doesNotMatch(mealsSrc, /<SegmentedControl\b/, 'MealsScreen uses the day stepper only (no Yesterday/Today/28 days bar)');
   assert.match(mealsSrc, /variant="dashed"/, 'MealsScreen must use dashed card for empty sections');
-  assert.match(asstSrc, /TAB_BAR_HEIGHT/, 'AssistantScreen must clear floating TabBar in embedded mode');
+  assert.match(mealsSrc, /sec\.meals\.length >= 2/, 'MealsScreen section header must show kcal total only for 2+ meals');
+  assert.doesNotMatch(mealsSrc, /'0 kcal'/, 'MealsScreen empty section header must not show 0 kcal');
+  assert.match(asstSrc, /TAB_BAR_HEIGHT/, 'AssistantScreen must clear fixed TabBar in embedded mode');
+  assert.match(asstSrc, /isStatusBarTranslucentAndroid:\s*true[\s\S]*?isNavigationBarTranslucentAndroid:\s*true/, 'AssistantScreen must pass edge-to-edge Android flags to useAnimatedKeyboard');
+  assert.match(asstSrc, /Math\.max\(0,\s*k - restingOffset\)/, 'AssistantScreen must push input rigidly 1:1 once keyboard reaches resting position');
+  assert.doesNotMatch(asstSrc, /2 \* p - p \* p/, 'AssistantScreen must not use an elastic ramp during keyboard rise');
+  assert.doesNotMatch(asstSrc, /\btailStyle\b/, 'AssistantScreen must not animate ScrollView spacer height per keyboard frame');
+  assert.match(asstSrc, /keyboardWillShow[\s\S]*?keyboardWillHide/, 'AssistantScreen must track iOS keyboardWillShow/Hide synchronously');
+  assert.doesNotMatch(asstSrc, /onContentSizeChange=\{\(\)\s*=>\s*scrollRef\.current\?\.scrollToEnd/, 'AssistantScreen must not fire animated scrollToEnd on every keyboard frame');
+  const homePartsSrc = fs.readFileSync(path.join(UI_DIR, 'HomeParts.js'), 'utf8');
+  const mealDetailsSrc = fs.readFileSync(path.join(UI_DIR, 'MealDetails.js'), 'utf8');
+  const mealFormSrc = fs.readFileSync(path.join(UI_DIR, 'MealForm.js'), 'utf8');
+  assert.match(homePartsSrc, /colors\.nutritionText\.carbs/, 'MealRow must use WCAG AA nutritionText tokens');
+  const mealRowBlock = homePartsSrc.match(/export const MealRow[\s\S]*?export const MealCard/)?.[0] ?? '';
+  assert.doesNotMatch(mealRowBlock, /<Card\b/, 'MealRow must not render a filled Card container');
+  assert.match(mealRowBlock, /s\.mealRowBox[\s\S]*?borderColor:\s*colors\.liquid\.border/, 'MealRow must use outlined mealRowBox with theme border token');
+  assert.match(homePartsSrc, /mealRowBox:\s*\{[\s\S]*?minHeight:\s*MIN_TOUCH[\s\S]*?backgroundColor:\s*'transparent'[\s\S]*?borderWidth:\s*StyleSheet\.hairlineWidth/, 'mealRowBox must use transparent fill, hairline border, and MIN_TOUCH height');
+  assert.match(homePartsSrc, /kcalBox:\s*\{[\s\S]*?alignItems:\s*'center'[\s\S]*?minWidth:/, 'kcalBox must center kcal unit under the calorie value');
+  assert.match(mealDetailsSrc, /<Screen[^>]*edges=\{[^}]*'bottom'/, 'MealDetails modal must respect bottom safe-area inset');
+  assert.doesNotMatch(mealDetailsSrc, /<Card\b/, 'MealDetails must not render gradient/gray Card containers');
+  assert.match(mealDetailsSrc, /macroBars[\s\S]*?'Protein'[\s\S]*?'Carbs'[\s\S]*?'Fat'/, 'MealDetails must render Protein, Carbs, and Fat ProgressBars');
+  assert.doesNotMatch(mealDetailsSrc, /\bfiberTotal\b|\['Fiber'/, 'MealDetails macro bars and macroSum must exclude Fiber');
+  assert.match(mealDetailsSrc, /outlineBox:\s*\{[\s\S]*?backgroundColor:\s*'transparent'[\s\S]*?borderWidth:\s*StyleSheet\.hairlineWidth/, 'MealDetails sections must use transparent hairline outlineBox');
+  assert.doesNotMatch(mealDetailsSrc, /Eaten at|waiting to back up|label="Done"/, 'MealDetails must omit Eaten at prefix, pending backup status, and Done button');
+  assert.match(mealDetailsSrc, /month:\s*'long'[\s\S]*?hour:\s*'numeric'/, 'MealDetails date must format as Month Day, Year H:MM AM/PM');
+  assert.match(mealDetailsSrc, /export const syncLabel[\s\S]*?if \(conflict\)[\s\S]*?return null/, 'MealDetails syncLabel must only surface conflict problems');
+
+  const microsSrc = fs.readFileSync(path.join(UI_DIR, 'MicronutrientsScreen.js'), 'utf8');
+  assert.doesNotMatch(microsSrc, /<Card\b/, 'MicronutrientsScreen must not use gray Card containers');
+  assert.match(microsSrc, /entry\?\.total != null && entry\.total > 0/, 'MicronutrientsScreen must list only nutrients present (> 0)');
+  assert.match(microsSrc, /visibleGroups\.length === 0/, 'MicronutrientsScreen must show a short empty message when no nutrients are present');
+  assert.match(microsSrc, /colors\.divider[\s\S]*?StyleSheet\.hairlineWidth|StyleSheet\.hairlineWidth[\s\S]*?colors\.divider/, 'MicronutrientsScreen must use hairline dividers at most');
+  assert.doesNotMatch(microsSrc, /A total is shown only when every food|colors\.tone\.warn\.fg/, 'MicronutrientsScreen must not show old never-partial warning copy');
+  assert.match(mealFormSrc, /<Screen[^>]*edges=\{[^}]*'bottom'/, 'MealForm modal must respect bottom safe-area inset');
+  assert.match(mealFormSrc, /androidKbH/, 'MealForm must adjust scroll bottom padding for Android edge-to-edge keyboard');
+  assert.match(mealFormSrc, /assessScanFood/, 'MealForm must highlight conflicting or uncertain scan foods for 1-tap resolution');
+  assert.doesNotMatch(mealsSrc, /SectionList|groupMealsByDay/, 'MealsScreen no longer has the 28-day history list');
+  const chartsSrc = fs.readFileSync(path.join(UI_DIR, 'Charts.js'), 'utf8');
+  const insightsSrc = fs.readFileSync(path.join(UI_DIR, 'NutritionDashboard.js'), 'utf8');
+  const homeViewSrc = fs.readFileSync(path.join(ROOT, 'domain/homeView.js'), 'utf8');
+  assert.match(chartsSrc, /niceAxisMax[\s\S]*?chartTickLabels/, 'Charts must use niceAxisMax and non-overlapping chartTickLabels');
+  assert.match(insightsSrc, /'7d'[\s\S]*?'14d'[\s\S]*?'28d'/, 'NutritionDashboard must offer 7, 14, and 28-day ranges');
+  assert.doesNotMatch(insightsSrc, /\b(?:meal|day|name)\(s\)/, 'NutritionDashboard must use proper singular/plural copy');
+  assert.doesNotMatch(homePartsSrc, /\bfibre\b/i, 'HomeParts must use consistent US spelling (fiber)');
+  assert.doesNotMatch(homeViewSrc, /same Wi-Fi/, 'homeView offline copy must reference Tailscale rather than local Wi-Fi');
+  assert.match(asstSrc, /formatToolsUsed/, 'AssistantScreen must show the human-readable tool used');
+  assert.doesNotMatch(asstSrc, /Laptop AI|Built-in answer from your diary|\(no AI\)|m\.model/i, 'AssistantScreen must not show technical buzzwords or model names');
+  assert.doesNotMatch(asstSrc, /\b(?:openKbH|keyboardDidShow|keyboardDidHide)\b/, 'AssistantScreen must not snap chat height on keyboardDidShow/Hide');
+  assert.match(asstSrc, /overflow:\s*'hidden'[\s\S]*?<Animated\.View style=\{\[\{\s*flex:\s*1\s*\},\s*liftStyle\]\}>[\s\S]*?<ScrollView/, 'AssistantScreen chat viewport must move in lockstep with input via liftStyle inside clipped container');
+  assert.doesNotMatch(asstSrc, /repo\.getConversation\(/, 'AssistantScreen must start a fresh empty conversation on mount instead of loading prior history');
+  assert.match(asstSrc, /useState\(\(\)\s*=>\s*newId\(\)\)/, 'AssistantScreen must initialize a fresh conversationId on mount');
+  assert.match(asstSrc, /repo\.appendAssistantMessage\(/, 'AssistantScreen must keep saving messages locally');
+  assert.match(asstSrc, /repo\.clearConversations\(/, 'AssistantScreen must keep Clear history working');
   assert.doesNotMatch(asstSrc, /\blast\.followUps\b/, 'AssistantScreen shows suggestion chips only before first message');
 
   // Verify every literal <Icon name="..."> and TabBar icon resolves to a key in ICON (ui/glass.js).
@@ -321,21 +419,4 @@ test('Redesign Phase 2: 5 bottom tabs, Android BackHandler stack priority, and e
     assert.equal(/\brgba?\s*\(/.test(src), false, `Hardcoded rgb/rgba colour found in ${rel}; use useTheme() tokens`);
     assert.equal(/import\s*\{[^}]*\b(?:color|tone)\b[^}]*\}\s*from\s*'\.\/theme'/.test(src), false, `Legacy static color/tone import found in ${rel}; use useTheme()`);
   }
-});
-
-test('tab bar hides on scroll down and returns only on a fast flick up or near the top', () => {
-  const at = (y, t) => ({ y, t });
-  assert.equal(nextTabBarHidden(false, at(100, 0), 140, 100), true, 'scrolling down hides');
-  assert.equal(nextTabBarHidden(true, at(400, 0), 380, 100), true, 'slow scroll up keeps it hidden');
-  assert.equal(nextTabBarHidden(true, at(800, 0), 700, 50), false, 'fast flick up (2 px/ms) shows it');
-  assert.equal(nextTabBarHidden(true, at(100, 0), 40, 500), false, 'near the top always shows it');
-  assert.equal(nextTabBarHidden(false, at(300, 0), 303, 16), false, 'tiny jitter changes nothing');
-});
-
-test('assistant swipe: quick pull down shows the bar, swipe up hides it, taps change nothing', () => {
-  assert.equal(swipeTabBarHidden(true, 120, 150), false, 'quick pull down (0.8 px/ms) shows');
-  assert.equal(swipeTabBarHidden(true, 120, 600), true, 'slow drag down keeps it hidden');
-  assert.equal(swipeTabBarHidden(false, -80, 200), true, 'swipe up hides');
-  assert.equal(swipeTabBarHidden(true, 3, 90), true, 'tap keeps hidden');
-  assert.equal(swipeTabBarHidden(false, -5, 90), false, 'tap keeps shown');
 });

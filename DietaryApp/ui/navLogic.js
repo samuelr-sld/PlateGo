@@ -55,23 +55,3 @@ export function resolveDraggedTabIndex(offsetX, tabWidth, tabCount) {
   const clamped = clampTabOffset(offsetX, tabWidth, tabCount);
   return Math.max(0, Math.min(tabCount - 1, Math.round(clamped / tabWidth)));
 }
-
-const FLICK_UP_PX_PER_MS = -1.2;   // only an aggressive pull up reveals the bar; slow scrolling up keeps it hidden
-const HIDE_AFTER_PX = 48;
-// Pure decision, unit-tested: next hidden state from the previous scroll sample and the new one.
-export const nextTabBarHidden = (hidden, prev, y, t) => {
-  if (y <= HIDE_AFTER_PX) return false;
-  const dy = y - prev.y;
-  const v = dy / Math.max(t - prev.t, 1);
-  if (v <= FLICK_UP_PX_PER_MS) return false;
-  if (dy > 6) return true;
-  return hidden;
-};
-
-// Swipe-based variant (Assistant tab, where a short chat cannot scroll): dy = finger movement in px (down > 0), dt in ms.
-// A quick downward pull reveals the bar; a deliberate upward swipe hides it; taps change nothing.
-export const swipeTabBarHidden = (hidden, dy, dt) => {
-  if (dy >= 40 && dy / Math.max(dt, 1) >= 0.5) return false;
-  if (dy <= -24) return true;
-  return hidden;
-};

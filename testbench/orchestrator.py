@@ -17,6 +17,7 @@ from .crops import CropProcessor
 from .ingest import DecodedImage, decode_image
 from .model_loader import LoadedModels
 from .regions import RegionRecord, build_candidates, group_by_mask_overlap
+from .identity import decide
 from .records import InferenceRecord, SegmentRecord
 from .segmentation import SegmentationService, color_for, render_overlay
 from .timing import StageTimer
@@ -106,10 +107,14 @@ class InferencePipeline:
         record.status, record.error = "failed", message
         record.segments, record.images, record.segment_masks = [], {}, {}
 
-    def _resolve_regions(self, record: InferenceRecord, detections, usable: set) -> None:
-        """Group same-region duplicates (mask IoU) and open one region per physical food, all awaiting confirmation."""
+    def _group(self, detections, usable: set) -> list:
+        """Same-region duplicates (mask IoU) and contained segments (pepperoni on a pizza) -> one group per physical food."""
         dets = [d for d in detections if d.index in usable]
-        groups = group_by_mask_overlap([(d.index + 1, d.confidence, d.mask) for d in dets], self.settings.duplicate_mask_iou)
+        return group_by_mask_overlap([(d.index + 1, d.confidence, d.mask) for d in dets], self.settings.duplicate_mask_iou,
+                                     self.settings.containment_ratio)
+
+    def _resolve_regions(self, record: InferenceRecord, groups: list) -> None:
+        """Open one region per group, all awaiting confirmation."""
         by_id = {s.id: s for s in record.segments}
         preds = {s.id: s.predictions for s in record.segments}
         for rid, group in enumerate(groups, start=1):
@@ -118,11 +123,15 @@ class InferencePipeline:
                 seg_rec.region_id = rid
                 if seg_rec is not members[0]:
                     seg_rec.duplicate_of, seg_rec.mask_iou_with_primary = members[0].id, iou
-            record.regions.append(RegionRecord(rid, members[0].id, [m.id for m in members], build_candidates(members, preds)))
+            top = members[0].predictions[0] if members[0].predictions else None
+            region = RegionRecord(rid, members[0].id, [m.id for m in members], build_candidates(members, preds))
+            region.decision = decide(members[0].yolo_class_name, members[0].yolo_confidence,
+                                     top and top["label"], top and top["softmax_score"])
+            record.regions.append(region)
         dupes = sum(len(g) - 1 for g in groups)
         if dupes:
             record.notes.append(f"{dupes} segment(s) cover the same region as a higher-confidence segment (mask IoU >= "
-                                f"{self.settings.duplicate_mask_iou}) and are grouped under one region; the originals are kept.")
+                                f"{self.settings.duplicate_mask_iou}) or lie inside it (>= {self.settings.containment_ratio}) and are grouped under one region; the originals are kept.")
 
     def _run(self, decoded: DecodedImage, record: InferenceRecord) -> None:
         rgb = decoded.rgb
@@ -135,9 +144,14 @@ class InferencePipeline:
         with timer.stage("crop_preprocess_ms"):
             crops = [self.cropper.crop(rgb, det) for det in seg.detections]
             ok = [c for c in crops if c.status == "ok"]
+            groups = self._group(seg.detections, {c.index for c in ok})
+            # Each region is classified once, from its primary's box crop WITH background (Food-101 dishes need context; on a
+            # 40-image pizza check the masked crop scored 70% top-1 vs 78% for the box). Contained/duplicate segments reuse it.
+            rep = {sid - 1: g[0][0] - 1 for g in groups for sid, _ in g}
+            primaries = [c for c in ok if rep[c.index] == c.index]
             # The 224x224 classifier input only exists for MobileNet; yolo_only skips that preprocessing entirely.
-            previews = {c.index: self.cropper.model_input_preview(c.masked_crop) for c in ok} if compare else {}
-            tensors = [self.cropper.to_tensor(previews[c.index]) for c in ok] if compare else []
+            previews = {c.index: self.cropper.model_input_preview(c.bbox_crop) for c in primaries} if compare else {}
+            tensors = [self.cropper.to_tensor(previews[c.index]) for c in primaries] if compare else []
 
         pred_by_index: dict = {}
         if compare:
@@ -145,9 +159,10 @@ class InferencePipeline:
                 # Only valid crops reach the classifier; if there are none it is never called.
                 predictions = self.classifier.classify(tensors) if tensors else []
             # ok[i] <-> tensors[i] <-> predictions[i]: the association is positional and index-checked here.
-            if len(predictions) != len(ok):
+            if len(predictions) != len(primaries):
                 raise RuntimeError("classifier returned a different number of predictions than crops submitted")
-            pred_by_index = {c.index: p for c, p in zip(ok, predictions)}
+            by_primary = {c.index: p for c, p in zip(primaries, predictions)}
+            pred_by_index = {c.index: by_primary[rep[c.index]] for c in ok}
 
         with timer.stage("render_encode_ms"):
             skipped = {c.index for c in crops if c.status != "ok"}
@@ -170,18 +185,19 @@ class InferencePipeline:
                     if compare:
                         rec.predictions = [{"rank": p.rank, "class_index": p.class_index, "label": p.label,
                                             "softmax_score": round(p.softmax_score, 6)} for p in pred_by_index[det.index]]
-                        keys["model_input"] = f"seg{sid}_input"
-                        record.images[keys["model_input"]] = encode_jpeg(previews[det.index], 95)
+                        keys["model_input"] = f"seg{rep[det.index] + 1}_input"
+                        if rep[det.index] == det.index:
+                            record.images[keys["model_input"]] = encode_jpeg(previews[det.index], 95)
                     rec.image_keys = keys
                 record.segments.append(rec)
 
-        self._resolve_regions(record, seg.detections, {c.index for c in ok})
+        self._resolve_regions(record, groups)
 
         ms = timer.ms
         classify_ms = ms.get("classify_ms")                       # None in yolo_only: MobileNet never ran
         inference_ms = ms["yolo_ms"] + ms["crop_preprocess_ms"] + (classify_ms or 0.0)
         n_ok = len(ok)
-        n_cls = n_ok if compare else 0
+        n_cls = len(primaries) if compare else 0
         record.timings_ms = {
             "decode_ms": round(decoded.decode_ms, 2), "yolo_ms": round(ms["yolo_ms"], 2),
             "crop_preprocess_ms": round(ms["crop_preprocess_ms"], 2),

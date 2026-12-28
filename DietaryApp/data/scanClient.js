@@ -2,6 +2,7 @@
 import { normalizeBaseUrl } from '../ai/providers.js';
 
 export const SCANNER_SETTINGS_KEY = 'platego.scanner.settings';
+export const AI_SETTINGS_KEY = 'platego.assistant.settings';
 
 // Expo inlines EXPO_PUBLIC_* at bundle time; both are empty unless DietaryApp/.env.local sets them.
 export const PRESET_HOST = process.env.EXPO_PUBLIC_PLATEGO_HOST ?? '';
@@ -9,16 +10,16 @@ export const PRESET_TOKEN = process.env.EXPO_PUBLIC_PLATEGO_TOKEN ?? '';
 // The scanner runs on the Raspberry Pi (its own Tailscale address); until then it shares the laptop's.
 const SCANNER_HOST = process.env.EXPO_PUBLIC_PLATEGO_SCANNER_HOST || PRESET_HOST;
 const PRESET_SCANNER = { baseUrl: SCANNER_HOST && `${SCANNER_HOST}:8000`, token: PRESET_TOKEN };
+const PRESET_AI = { baseUrl: PRESET_HOST && `${PRESET_HOST}:8100`, token: PRESET_TOKEN };
 
 // A saved home Wi-Fi address (changes with the router) is replaced by the fixed Tailscale preset, when one is set.
 export const isStaleLanUrl = (url) => !!PRESET_HOST && /^https?:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(String(url ?? ''));
 
-// Extracts normalized { baseUrl, token } from stored settings (object or JSON string), or returns null.
-export const parseScannerSettings = (raw) => {
+const parseEndpointSettings = (raw, fallback) => {
   try {
-    // Nothing saved yet: use the laptop's fixed Tailscale address and token from DietaryApp/.env.local, if set.
-    let obj = raw == null ? PRESET_SCANNER : typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (isStaleLanUrl(obj?.baseUrl)) obj = PRESET_SCANNER;
+    // Nothing saved yet: use the fixed Tailscale address and token from DietaryApp/.env.local, if set.
+    let obj = raw == null ? fallback : typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (isStaleLanUrl(obj?.baseUrl)) obj = fallback;
     const baseUrl = normalizeBaseUrl(obj?.baseUrl);
     const token = String(obj?.token ?? '').trim();
     return baseUrl && token ? { baseUrl, token } : null;
@@ -26,6 +27,12 @@ export const parseScannerSettings = (raw) => {
     return null;
   }
 };
+
+// Extracts normalized { baseUrl, token } from stored scanner settings (object or JSON string), or returns null.
+export const parseScannerSettings = (raw) => parseEndpointSettings(raw, PRESET_SCANNER);
+
+// Extracts normalized { baseUrl, token } from stored AI gateway settings (object or JSON string), or returns null.
+export const parseAiSettings = (raw) => parseEndpointSettings(raw, PRESET_AI);
 
 // Swaps the port in an address for the testbench port (used if user enters another port on the same host).
 export const scanBaseUrl = (gatewayUrl, port = 8000) => {
@@ -79,6 +86,7 @@ export const createScanClient = ({ baseUrl, token, fetchImpl = fetch, timeoutMs 
     startPlateRegistration: () => call('/api/plates/registration', { method: 'POST', body: '{}' }),
     getPlateRegistration: async () => (await call('/api/plates/registration')).registration,
     cancelPlateRegistration: async () => (await call('/api/plates/registration', { method: 'DELETE' })).registration,
+    shutdownScanner: () => call('/api/system/shutdown', { method: 'POST' }),
     plateImageSource: (imageUrl) => plateImageSource(baseUrl, token, imageUrl),
   };
 };

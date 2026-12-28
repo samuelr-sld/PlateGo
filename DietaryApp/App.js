@@ -10,6 +10,7 @@ import { mealTag, syncPill, todayOverview } from './domain/homeView';
 import { localDayKey } from './domain/meal';
 import { mealMicroSummary } from './domain/micronutrients';
 import { DEFAULT_PREFERENCES } from './domain/preferences';
+import { DEFAULT_PROFILE, shouldOfferSetupBanner, shouldShowOnboarding } from './domain/profile';
 import AssistantScreen from './ui/AssistantScreen';
 import DashboardScreen from './ui/DashboardScreen';
 import MealDetails from './ui/MealDetails';
@@ -17,11 +18,20 @@ import MealForm from './ui/MealForm';
 import MealsScreen from './ui/MealsScreen';
 import MicronutrientsScreen from './ui/MicronutrientsScreen';
 import NutritionDashboard from './ui/NutritionDashboard';
+import OnboardingScreen from './ui/OnboardingScreen';
 import PlatesScreen from './ui/PlatesScreen';
 import PreferencesForm from './ui/PreferencesForm';
-import { BlurTargetView, LoadingCard, TabBar, cap } from './ui/components';
+import { LoadingCard, TabBar, cap } from './ui/components';
 import { resolveBackAction, TABS } from './ui/navLogic';
 import { ThemeProvider, useTheme } from './ui/theme';
+
+// A Modal's content turns null the moment its state clears, which paints an empty white sheet while it slides out.
+// Keep rendering the last content until the dismiss animation is over.
+const HoldWhileClosing = ({ children }) => {
+  const last = useRef(null);
+  if (children) last.current = children;
+  return last.current;
+};
 
 export default function App() {
   return (
@@ -54,11 +64,14 @@ function Home() {
   const [undatedMeals, setUndatedMeals] = useState([]);
   const [conflicts, setConflicts] = useState([]);
   const [prefs, setPrefs] = useState({ ...DEFAULT_PREFERENCES, rev: 0 });
+  const [profile, setProfile] = useState(DEFAULT_PROFILE);
+  const [manualOnboarding, setManualOnboarding] = useState(false);
   const [unsyncedIds, setUnsyncedIds] = useState(new Set());
   const [localLoaded, setLocalLoaded] = useState(false);
   const [boundUid, setBoundUid] = useState(null);
   const [syncStatus, setSyncStatus] = useState(null);
   const [dbError, setDbError] = useState(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [sampleBusy, setSampleBusy] = useState(false);
 
   const [weeklyModalVisible, setWeeklyModalVisible] = useState(false);
@@ -68,19 +81,24 @@ function Home() {
   const [selectedLocalId, setSelectedLocalId] = useState(null);
   const [scan, setScan] = useState(null);
   const modalBusy = useRef(false);
-  const blurTargetRef = useRef(null);
+  const syncRef = useRef(null);
 
   // Open local SQLite diary repository.
   useEffect(() => {
     let cancelled = false;
     openMealRepository()
-      .then((r) => !cancelled && setRepo(r))
+      .then((r) => {
+        if (!cancelled) {
+          setDbError(null);
+          setRepo(r);
+        }
+      })
       .catch((error) => {
         console.error('Local database error:', error.message);
         if (!cancelled) setDbError(error.message);
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [reloadTick]);
 
   // Load independent scanner settings (separate from AI assistant gateway settings).
   useEffect(() => {
@@ -113,10 +131,13 @@ function Home() {
       repo.listConflicts(),
       repo.listOutbox(),
       repo.getPreferences(),
+      repo.getProfile(),
     ])
-      .then(([list, undated, open, outbox, p]) => {
+      .then(([list, undated, open, outbox, p, prof]) => {
         if (cancelled) return;
+        setDbError(null);
         setPrefs(p);
+        setProfile(prof);
         setLocalMeals(list);
         setUndatedMeals(undated);
         setConflicts(open);
@@ -127,7 +148,7 @@ function Home() {
     const unsubscribe = repo.onChange(load);
     load();
     return () => { cancelled = true; unsubscribe(); };
-  }, [repo]);
+  }, [repo, reloadTick]);
 
   // Meal backup sync against the configured scanner/testbench server whenever paired.
   useEffect(() => {
@@ -139,7 +160,8 @@ function Home() {
       uid: boundUid,
       onStatus: setSyncStatus,
     });
-    return () => { sync.stop(); setSyncStatus(null); };
+    syncRef.current = sync;
+    return () => { syncRef.current = null; sync.stop(); setSyncStatus(null); };
   }, [repo, boundUid, scannerCfg]);
 
   const getScanClient = useCallback(async () => {
@@ -148,8 +170,15 @@ function Home() {
     return createScanClient({ baseUrl: cfg.baseUrl, token: cfg.token });
   }, []);
 
+  const allLocal = useMemo(() => [...localMeals, ...undatedMeals], [localMeals, undatedMeals]);
+  const selectedLocal = allLocal.find((m) => m.id === selectedLocalId) ?? null;
+  const conflictByMeal = useMemo(() => new Map(conflicts.map((c) => [c.mealId, c])), [conflicts]);
+  const autoOnboarding = localLoaded && shouldShowOnboarding({ profile, meals: allLocal, prefs });
+  const onboardingOpen = autoOnboarding || manualOnboarding;
+  const showSetupCard = localLoaded && !onboardingOpen && shouldOfferSetupBanner({ profile, meals: allLocal, prefs });
+
   // Poll pending scale scans when no overlay or Plates tab is active.
-  modalBusy.current = formMeal !== undefined || !!selectedLocalId || !!scan || weeklyModalVisible || activeTab === 'plates';
+  modalBusy.current = onboardingOpen || formMeal !== undefined || !!selectedLocalId || !!scan || weeklyModalVisible || activeTab === 'plates';
   useEffect(() => {
     if (!repo) return undefined;
     return startScanPolling({
@@ -162,7 +191,7 @@ function Home() {
           ...client,
           latest: () => client.latest().then(
             (r) => { setScaleLink('online'); return r; },
-            (e) => { setScaleLink('offline'); throw e; }
+            (e) => { setScaleLink((prev) => (prev === 'shutting_down' ? 'shutting_down' : 'offline')); throw e; }
           ),
         };
       },
@@ -189,6 +218,7 @@ function Home() {
   // Android hardware back: close topmost modal first -> else go to Dashboard -> never exit app.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (onboardingOpen) return false;
       const action = resolveBackAction({
         activeTab,
         detailOpen: !!selectedLocalId,
@@ -208,11 +238,7 @@ function Home() {
       return true;
     });
     return () => sub.remove();
-  }, [activeTab, selectedLocalId, formMeal, scan, mealMicrosOpen, microsOpen, weeklyModalVisible]);
-
-  const allLocal = useMemo(() => [...localMeals, ...undatedMeals], [localMeals, undatedMeals]);
-  const selectedLocal = allLocal.find((m) => m.id === selectedLocalId) ?? null;
-  const conflictByMeal = useMemo(() => new Map(conflicts.map((c) => [c.mealId, c])), [conflicts]);
+  }, [onboardingOpen, activeTab, selectedLocalId, formMeal, scan, mealMicrosOpen, microsOpen, weeklyModalVisible]);
 
   const isSample = (m) => m.source.kind === 'sample';
 
@@ -296,19 +322,44 @@ function Home() {
     status: syncStatus,
   });
 
+  // Pull-down on Home/Meals: sync with the scanner now (push local edits, pull new meals). Local data is already live.
+  const refreshAll = useCallback(async () => {
+    await Promise.all([syncRef.current?.syncNow(), new Promise((r) => setTimeout(r, 600))]);
+  }, []);
+
   const handleSyncPress = () => {
     if (conflicts.length > 0 && conflicts[0]?.mealId) {
       setSelectedLocalId(conflicts[0].mealId);
     } else if (!scannerCfg?.baseUrl) {
       setActiveTab('plates');
+    } else {
+      syncRef.current?.syncNow();
     }
   };
+
+  if (onboardingOpen && repo) {
+    return (
+      <OnboardingScreen
+        repo={repo}
+        profile={profile}
+        prefs={prefs}
+        canCancel={manualOnboarding && !autoOnboarding}
+        onCancel={() => setManualOnboarding(false)}
+        onComplete={() => {
+          setManualOnboarding(false);
+          AsyncStorage.getItem(SCANNER_SETTINGS_KEY)
+            .then((raw) => setScannerCfg(parseScannerSettings(raw)))
+            .catch(() => {});
+        }}
+      />
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={colors.background} />
 
-      <BlurTargetView ref={blurTargetRef} style={{ flex: 1 }}>
+      <View style={{ flex: 1 }}>
         {activeTab === 'dashboard' && (
           <DashboardScreen
             overview={overview}
@@ -322,9 +373,18 @@ function Home() {
             pending={unsyncedIds.size}
             loading={!localLoaded && !dbError}
             error={dbError}
+            syncing={syncStatus?.state === 'syncing'}
+            syncFailed={syncStatus?.state === 'error'}
             sampleBusy={sampleBusy}
+            showSetupCard={showSetupCard}
+            displayName={profile?.displayName ?? null}
+            onSaveName={(name) => repo?.saveDisplayName(name)}
+            onStartSetup={() => setManualOnboarding(true)}
+            onDismissSetup={() => repo?.dismissOnboardingBanner().catch(() => {})}
             onSync={handleSyncPress}
-            onRetry={() => setDbError(null)}
+            onRetrySync={() => syncRef.current?.syncNow()}
+            onRefresh={refreshAll}
+            onRetry={() => { setDbError(null); setReloadTick((t) => t + 1); }}
             onOpenPlates={() => setActiveTab('plates')}
             onOpenGoals={() => setActiveTab('profile')}
             onOpenInsights={() => { setMicrosOpen(false); setWeeklyModalVisible(true); }}
@@ -348,12 +408,14 @@ function Home() {
             onOpenMeal={(id) => setSelectedLocalId(id)}
             onLoadSample={loadSampleMeals}
             onClearSample={clearSampleMeals}
+            onRefresh={refreshAll}
           />
         )}
 
         {activeTab === 'plates' && (
           <PlatesScreen
             getClient={getScanClient}
+            onScannerShutdown={() => setScaleLink('shutting_down')}
           />
         )}
 
@@ -363,6 +425,7 @@ function Home() {
               key={boundUid ?? 'local'}
               repo={repo}
               today={today}
+              displayName={profile?.displayName ?? null}
               embedded
               onClose={() => setActiveTab('dashboard')}
             />
@@ -376,9 +439,11 @@ function Home() {
         {activeTab === 'profile' && (
           repo ? (
             <PreferencesForm
-              key={prefs.rev}
+              key={`${prefs.rev}-${profile?.updatedAt ?? 0}`}
               repo={repo}
               prefs={prefs}
+              profile={profile}
+              onStartSetup={() => setManualOnboarding(true)}
             />
           ) : (
             <View style={{ flex: 1, justifyContent: 'center', padding: 16 }}>
@@ -386,14 +451,13 @@ function Home() {
             </View>
           )
         )}
-      </BlurTargetView>
+      </View>
 
       <TabBar
         tabs={TABS}
         active={activeTab}
         onSelect={setActiveTab}
         bottom={insets.bottom}
-        blurTarget={blurTargetRef}
       />
 
       {/* MODAL 1: INSIGHTS & MICRONUTRIENTS */}
@@ -429,7 +493,7 @@ function Home() {
                 : setSelectedLocalId(null)
         )}
       >
-        {formMeal !== undefined && repo ? (
+        <HoldWhileClosing>{formMeal !== undefined && repo ? (
           <MealForm key={formMeal?.id ?? 'new'} repo={repo} meal={formMeal} onClose={() => setFormMeal(undefined)} />
         ) : scan && repo ? (
           <MealForm
@@ -453,7 +517,7 @@ function Home() {
             onOpenMicronutrients={() => setMealMicrosOpen(true)}
             onClose={() => { setMealMicrosOpen(false); setSelectedLocalId(null); }}
           />
-        ) : null}
+        ) : null}</HoldWhileClosing>
       </Modal>
     </View>
   );

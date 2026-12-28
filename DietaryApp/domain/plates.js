@@ -46,3 +46,34 @@ export const normalizePlateArea = (area) => {
     })),
   };
 };
+
+export const SHUTDOWN_CONFIRM = {
+  title: 'Turn off the scanner?',
+  message: 'To turn it on again you must unplug its power and plug it back in.',
+  cancelLabel: 'Cancel',
+  confirmLabel: 'Turn off',
+};
+
+export const SHUTDOWN_MESSAGES = {
+  shuttingDown: 'Scanner is turning off. Wait 20 seconds before unplugging it.',
+  unsupported: "This scanner can't be turned off from the app.",
+  offline: "Can't reach the scanner. Check that it is on and Tailscale is connected.",
+};
+
+export const describeShutdownError = (err) => {
+  if (err?.status === 404 || err?.status === 405) return SHUTDOWN_MESSAGES.unsupported;
+  if (err?.status === 401) return err.message || 'Scanner rejected authorization.';
+  if (err?.status) return err.message || `Scanner returned HTTP ${err.status}.`;
+  return SHUTDOWN_MESSAGES.offline;
+};
+
+export const requestScannerShutdown = async ({ confirm, shutdown }) => {
+  const approved = await confirm(SHUTDOWN_CONFIRM);
+  if (!approved) return { status: 'cancelled' };
+  try {
+    await shutdown();
+    return { status: 'shutting_down', message: SHUTDOWN_MESSAGES.shuttingDown };
+  } catch (err) {
+    return { status: 'error', message: describeShutdownError(err) };
+  }
+};

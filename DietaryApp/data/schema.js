@@ -132,6 +132,28 @@ export const MIGRATIONS = [
     missing_json TEXT NOT NULL
   );
   `,
+  // v6: onboarding and local user profile (always stored in metric units; local only).
+  `
+  CREATE TABLE IF NOT EXISTS profile (
+    owner_key TEXT PRIMARY KEY NOT NULL,
+    age INTEGER,
+    sex TEXT CHECK (sex IS NULL OR sex IN ('male', 'female', 'prefer_not_to_say')),
+    height_cm REAL,
+    weight_kg REAL,
+    activity TEXT CHECK (activity IS NULL OR activity IN ('sedentary', 'light', 'moderate', 'very_active', 'athlete')),
+    goal TEXT CHECK (goal IS NULL OR goal IN ('lose', 'maintain', 'gain')),
+    pace_kg_per_week REAL,
+    target_weight_kg REAL,
+    units TEXT NOT NULL DEFAULT 'metric' CHECK (units IN ('metric', 'imperial')),
+    onboarding_done INTEGER NOT NULL DEFAULT 0 CHECK (onboarding_done IN (0, 1)),
+    banner_dismissed INTEGER NOT NULL DEFAULT 0 CHECK (banner_dismissed IN (0, 1)),
+    updated_at INTEGER NOT NULL
+  );
+  `,
+  // v7: preferred display name for greeting and assistant personalization (local only).
+  `
+  ALTER TABLE profile ADD COLUMN display_name TEXT;
+  `,
 ];
 
 export const migrate = async (db) => {

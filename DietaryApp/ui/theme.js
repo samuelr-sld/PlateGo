@@ -41,6 +41,26 @@ export const nutrition = {
   calories: '#22C55E',
 };
 
+export const lightNutritionText = {
+  protein: '#B91C1C',
+  carbs: '#A16207',
+  fat: '#1D4ED8',
+  fiber: '#15803D',
+  sugar: '#BE185D',
+  sodium: '#6D28D9',
+  calories: '#166534',
+};
+
+export const darkNutritionText = {
+  protein: '#F87171',
+  carbs: '#FACC15',
+  fat: '#60A5FA',
+  fiber: '#4ADE80',
+  sugar: '#F472B6',
+  sodium: '#A78BFA',
+  calories: '#4ADE80',
+};
+
 export const plateSlices = ['#22C55E', '#3B82F6', '#EAB308', '#EF4444', '#8B5CF6', '#EC4899'];
 
 export const lightStatus = {
@@ -73,7 +93,7 @@ export const lightTheme = {
   text: '#171717',
   textSecondary: '#525252',
   textSubtle: '#404040',
-  textMuted: '#737373',
+  textMuted: '#595959',
   border: 'rgba(23,23,23,0.09)',
   borderDashed: 'rgba(23,23,23,0.18)',
   divider: 'rgba(23,23,23,0.08)',
@@ -150,7 +170,17 @@ export const lightTheme = {
     danger: { fg: '#DC2626', bg: '#FEE2E2' },
     accent: { fg: '#166534', bg: '#F0FDF4' },
   },
+  tabBar: {
+    activePill: 'rgba(34,197,94,0.14)',
+    activeIcon: '#166534',
+    inactiveIcon: '#737373',
+  },
+  onboarding: {
+    stepHues: ['#22C55E', '#10B981', '#3B82F6', '#EAB308', '#EF4444', '#8B5CF6', '#22C55E', '#14B8A6'],
+    glowOpacity: 0.18,
+  },
   nutrition,
+  nutritionText: lightNutritionText,
 };
 
 export const darkTheme = {
@@ -161,7 +191,7 @@ export const darkTheme = {
   text: '#FFFFFF',
   textSecondary: '#A3A3A3',
   textSubtle: '#D4D4D4',
-  textMuted: '#7A7A7A',
+  textMuted: '#8E8E8E',
   border: 'rgba(255,255,255,0.08)',
   borderDashed: 'rgba(255,255,255,0.14)',
   divider: 'rgba(255,255,255,0.08)',
@@ -238,7 +268,17 @@ export const darkTheme = {
     danger: { fg: '#F87171', bg: '#7F1D1D' },
     accent: { fg: '#4ADE80', bg: '#052E16' },
   },
+  tabBar: {
+    activePill: 'rgba(34,197,94,0.18)',
+    activeIcon: '#22C55E',
+    inactiveIcon: '#7A7A7A',
+  },
+  onboarding: {
+    stepHues: ['#22C55E', '#10B981', '#3B82F6', '#EAB308', '#EF4444', '#8B5CF6', '#22C55E', '#14B8A6'],
+    glowOpacity: 0.30,
+  },
   nutrition,
+  nutritionText: darkNutritionText,
 };
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
@@ -262,14 +302,21 @@ export const motion = {
   ringFill: 650,
   barFill: 500,
   pressScale: 0.97,
+  pressIn: 110,
+  pressOut: 140,
   popoverStart: 0.95,
   pulse: 180,
+  tabIcon: 200,
+  tabIconExit: 160,
+  tabPress: 150,
+  tabNod: 220,
   spring: { damping: 16, stiffness: 260, mass: 0.8 },
   springBouncy: { damping: 12, stiffness: 220, mass: 0.7 },
 };
 
 // Sizes never drop below 12; numbers use tabular figures so totals do not jitter.
 export const type = {
+  hero: { fontSize: 40, lineHeight: 46, fontWeight: '700', letterSpacing: -1.0 },
   display: { fontSize: 36, lineHeight: 42, fontWeight: '700', letterSpacing: -0.6, fontVariant: ['tabular-nums'] },
   title: { fontSize: 28, lineHeight: 34, fontWeight: '700', letterSpacing: -0.4 },
   headline: { fontSize: 17, lineHeight: 22, fontWeight: '600' },
@@ -311,12 +358,14 @@ const buildTheme = (mode, setMode, systemScheme) => {
     brand,
     neutral,
     nutrition,
+    nutritionText: colors.nutritionText,
     plateSlices,
     status: colors.status,
     tone: colors.tone,
     glow: colors.glow,
     glass: colors.glass,
     liquid: colors.liquid,
+    onboarding: colors.onboarding,
     space,
     radius,
     type,

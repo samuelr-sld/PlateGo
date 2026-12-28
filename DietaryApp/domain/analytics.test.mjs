@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mealTotals, localDayKey } from './meal.js';
 import {
-  periodRange, previousRange, summarize, comparePeriods, detectPatterns, chartData, macroDistribution, isDayKey,
+  periodRange, rollingRange, previousRange, summarize, comparePeriods, detectPatterns, chartData,
+  niceAxisMax, chartTickLabels, macroDistribution, isDayKey,
 } from './analytics.js';
 import { normalizePreferences, DEFAULT_PREFERENCES } from './preferences.js';
 
@@ -226,4 +227,33 @@ test('preferences validation and normalization', () => {
     { diets: ['keto_cure'] }, { exclusions: 'nuts' }, { exclusions: ['x'.repeat(41)] }, { exclusions: Array.from({ length: 31 }, (_, i) => `f${i}`) },
     { averageBasis: 'weekly' }, { medicalCondition: 'diabetes' }, null,
   ]) assert.ok(normalizePreferences(bad).errors.length, JSON.stringify(bad));
+});
+
+test('rolling ranges (7/14/28 days), nice axis ceiling, and non-overlapping chart ticks', () => {
+  assert.deepEqual(rollingRange(7, '2026-12-16'), { from: '2026-12-10', to: '2026-12-16' });
+  assert.deepEqual(rollingRange(14, '2026-12-16'), { from: '2026-12-03', to: '2026-12-16' });
+  const r28 = rollingRange(28, '2026-12-16');
+  assert.deepEqual(r28, { from: '2026-11-19', to: '2026-12-16' });
+  assert.deepEqual(previousRange('28d', r28), { from: '2026-10-22', to: '2026-11-18' });
+  assert.throws(() => rollingRange(0, '2026-12-16'), RangeError);
+
+  assert.equal(niceAxisMax([3100, 2950], 2800), 3500);
+  assert.equal(niceAxisMax([3400], 3000), 4000);
+  assert.equal(niceAxisMax([211], 180), 250);
+  assert.equal(niceAxisMax([347], 300), 400);
+  assert.equal(niceAxisMax([1500], 2600), 3000);
+  assert.equal(niceAxisMax([null, null], null), 100);
+
+  const mkPts = (count, end = '2026-12-16') => chartData([], { type: 'bar', metric: 'calories', ...rollingRange(count, end), today: end }).points;
+  const t7 = chartTickLabels(mkPts(7), 'day');
+  assert.equal(t7.length, 7);
+  assert.ok(t7.every(Boolean));
+  const t14 = chartTickLabels(mkPts(14), 'day');
+  assert.equal(t14[0], '3');
+  assert.equal(t14[13], '16');
+  assert.ok(t14.filter(Boolean).length <= 6);
+  const t28 = chartTickLabels(mkPts(28), 'day');
+  assert.equal(t28[0], 'Nov 19');
+  assert.equal(t28[27], 'Dec 16');
+  assert.ok(t28.filter(Boolean).length <= 6);
 });

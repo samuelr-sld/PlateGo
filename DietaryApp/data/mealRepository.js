@@ -4,6 +4,7 @@
 import { mealTotals, validateMeal, localDayKey, softDelete, CATEGORIES } from '../domain/meal.js';
 import { MICRO_FIELDS, mealMicroSummary } from '../domain/micronutrients.js';
 import { normalizePreferences, DEFAULT_PREFERENCES } from '../domain/preferences.js';
+import { DEFAULT_PROFILE, normalizeProfile, validateDisplayName } from '../domain/profile.js';
 
 export class RevisionConflictError extends Error {}
 export class DuplicateScanError extends Error {}
@@ -44,6 +45,7 @@ const rowToMeal = (r) => {
 export const createMealRepository = (db) => {
   let uid = null;
   let hasMicrosTable = false;
+  let hasProfileTable = false;
   const listeners = new Set();
   const emit = () => listeners.forEach((fn) => fn());
 
@@ -52,6 +54,13 @@ export const createMealRepository = (db) => {
     const row = await conn.getFirstAsync("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'meal_micros'");
     if (row) hasMicrosTable = true;
     return hasMicrosTable;
+  };
+
+  const supportsProfile = async (conn = db) => {
+    if (hasProfileTable) return true;
+    const row = await conn.getFirstAsync("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'profile'");
+    if (row) hasProfileTable = true;
+    return hasProfileTable;
   };
 
   // expo-sqlite runs each exclusive transaction on its own connection and a second concurrent writer
@@ -247,6 +256,12 @@ export const createMealRepository = (db) => {
             "UPDATE user_preferences SET owner_key = ? WHERE owner_key = '' AND NOT EXISTS (SELECT 1 FROM user_preferences WHERE owner_key = ?)",
             [nextUid, nextUid]
           );
+          if (await supportsProfile(txn)) {
+            await txn.runAsync(
+              "UPDATE profile SET owner_key = ? WHERE owner_key = '' AND NOT EXISTS (SELECT 1 FROM profile WHERE owner_key = ?)",
+              [nextUid, nextUid]
+            );
+          }
         }
         const left = (await txn.getFirstAsync("SELECT count(*) AS n FROM meals WHERE owner_status = 'pending'")).n;
         result = { adopted, pendingLeft: left };
@@ -265,7 +280,10 @@ export const createMealRepository = (db) => {
         const fromMeals = bound ? null : (await txn.getFirstAsync('SELECT owner_uid FROM meals WHERE owner_uid IS NOT NULL LIMIT 1'))?.owner_uid;
         const fromPrefs = (bound || fromMeals) ? null : (await txn.getFirstAsync("SELECT owner_key FROM user_preferences WHERE owner_key != '' LIMIT 1"))?.owner_key;
         const fromChat = (bound || fromMeals || fromPrefs) ? null : (await txn.getFirstAsync("SELECT owner_key FROM assistant_messages WHERE owner_key != '' LIMIT 1"))?.owner_key;
-        const localUid = bound || fromMeals || fromPrefs || fromChat || await uuid(txn);
+        const fromProfile = (bound || fromMeals || fromPrefs || fromChat || !(await supportsProfile(txn)))
+          ? null
+          : (await txn.getFirstAsync("SELECT owner_key FROM profile WHERE owner_key != '' LIMIT 1"))?.owner_key;
+        const localUid = bound || fromMeals || fromPrefs || fromChat || fromProfile || await uuid(txn);
         await txn.runAsync('INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)', [BOUND_UID, localUid]);
 
         const adopted = (await txn.runAsync(
@@ -275,6 +293,12 @@ export const createMealRepository = (db) => {
           "UPDATE user_preferences SET owner_key = ? WHERE owner_key = '' AND NOT EXISTS (SELECT 1 FROM user_preferences WHERE owner_key = ?)",
           [localUid, localUid]
         );
+        if (await supportsProfile(txn)) {
+          await txn.runAsync(
+            "UPDATE profile SET owner_key = ? WHERE owner_key = '' AND NOT EXISTS (SELECT 1 FROM profile WHERE owner_key = ?)",
+            [localUid, localUid]
+          );
+        }
         await txn.runAsync(
           "UPDATE assistant_messages SET owner_key = ? WHERE owner_key = ''",
           [localUid]
@@ -576,6 +600,111 @@ export const createMealRepository = (db) => {
       });
       emit();
       return saved;
+    },
+
+    // ---- Onboarding & local user profile (current identity only; stored metric on this device).
+
+    async getProfile() {
+      if (!(await supportsProfile())) return { ...DEFAULT_PROFILE, updatedAt: null };
+      const row = await db.getFirstAsync('SELECT * FROM profile WHERE owner_key = ?', [uid ?? '']);
+      return row ? {
+        displayName: row.display_name ?? null,
+        age: row.age ?? null,
+        sex: row.sex ?? null,
+        heightCm: row.height_cm ?? null,
+        weightKg: row.weight_kg ?? null,
+        activity: row.activity ?? null,
+        goal: row.goal ?? null,
+        paceKgPerWeek: row.pace_kg_per_week ?? null,
+        targetWeightKg: row.target_weight_kg ?? null,
+        units: row.units ?? DEFAULT_PROFILE.units,
+        onboardingDone: Boolean(row.onboarding_done),
+        bannerDismissed: Boolean(row.banner_dismissed),
+        updatedAt: row.updated_at,
+      } : { ...DEFAULT_PROFILE, updatedAt: null };
+    },
+
+    async saveProfile(profileInput) {
+      const { errors, value } = normalizeProfile(profileInput);
+      if (errors.length) throw new TypeError(`Invalid profile: ${errors.join('; ')}`);
+      let saved;
+      await tx(async (txn) => {
+        if (!(await supportsProfile(txn))) throw new Error('profile table is unavailable');
+        const key = uid ?? '';
+        const now = Date.now();
+        await txn.runAsync(
+          `INSERT INTO profile (
+             owner_key, display_name, age, sex, height_cm, weight_kg, activity, goal, pace_kg_per_week,
+             target_weight_kg, units, onboarding_done, banner_dismissed, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (owner_key) DO UPDATE SET
+             display_name = excluded.display_name,
+             age = excluded.age,
+             sex = excluded.sex,
+             height_cm = excluded.height_cm,
+             weight_kg = excluded.weight_kg,
+             activity = excluded.activity,
+             goal = excluded.goal,
+             pace_kg_per_week = excluded.pace_kg_per_week,
+             target_weight_kg = excluded.target_weight_kg,
+             units = excluded.units,
+             onboarding_done = excluded.onboarding_done,
+             banner_dismissed = excluded.banner_dismissed,
+             updated_at = excluded.updated_at`,
+          [
+            key,
+            value.displayName,
+            value.age,
+            value.sex,
+            value.heightCm,
+            value.weightKg,
+            value.activity,
+            value.goal,
+            value.paceKgPerWeek,
+            value.targetWeightKg,
+            value.units,
+            value.onboardingDone ? 1 : 0,
+            value.bannerDismissed ? 1 : 0,
+            now,
+          ]
+        );
+        saved = { ...value, updatedAt: now };
+      });
+      emit();
+      return saved;
+    },
+
+    async saveDisplayName(rawName) {
+      const { value, error } = validateDisplayName(rawName);
+      if (error) throw new TypeError(`Invalid name: ${error}`);
+      await tx(async (txn) => {
+        if (!(await supportsProfile(txn))) throw new Error('profile table is unavailable');
+        const key = uid ?? '';
+        const now = Date.now();
+        await txn.runAsync(
+          `INSERT INTO profile (owner_key, display_name, units, onboarding_done, banner_dismissed, updated_at)
+           VALUES (?, ?, ?, 0, 0, ?)
+           ON CONFLICT (owner_key) DO UPDATE SET display_name = excluded.display_name, updated_at = excluded.updated_at`,
+          [key, value, DEFAULT_PROFILE.units, now]
+        );
+      });
+      emit();
+      return value;
+    },
+
+    async dismissOnboardingBanner() {
+      await tx(async (txn) => {
+        if (!(await supportsProfile(txn))) return;
+        const key = uid ?? '';
+        const now = Date.now();
+        await txn.runAsync(
+          `INSERT INTO profile (owner_key, units, onboarding_done, banner_dismissed, updated_at)
+           VALUES (?, ?, 0, 1, ?)
+           ON CONFLICT (owner_key) DO UPDATE SET banner_dismissed = 1, updated_at = excluded.updated_at`,
+          [key, DEFAULT_PROFILE.units, now]
+        );
+      });
+      emit();
     },
 
     // ---- Assistant conversation (current identity only; on this device, never synced). Messages do not

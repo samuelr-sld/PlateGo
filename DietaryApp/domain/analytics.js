@@ -33,6 +33,12 @@ export const periodRange = (period, dayKey) => {
   throw new RangeError(`unknown period ${period}`);
 };
 
+export const rollingRange = (days, endDayKey) => {
+  if (!Number.isInteger(days) || days < 1) throw new RangeError(`invalid days ${days}`);
+  if (!isDayKey(endDayKey)) throw new RangeError(`invalid dayKey ${endDayKey}`);
+  return { from: addDays(endDayKey, -(days - 1)), to: endDayKey };
+};
+
 // The period just before `range`: the previous calendar day/week/month, or for a custom range
 // the same number of days immediately before it.
 export const previousRange = (period, { from, to }) =>
@@ -266,4 +272,36 @@ export const chartData = (meals, { type, metric, groupBy = 'day', from, to, toda
     type, metric, unit: UNIT[metric], groupBy, valueKind: groupBy === 'day' ? 'total' : 'daily_average', from, to,
     points, goal: goals?.[metric] ?? null,
   };
+};
+
+// Sensible rounded Y-axis ceiling that keeps ~3,100 kcal days and goal lines legible without clipping.
+export const niceAxisMax = (values = [], goal = null) => {
+  const nums = (Array.isArray(values) ? values : []).filter((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0);
+  const g = typeof goal === 'number' && Number.isFinite(goal) && goal >= 0 ? goal : 0;
+  const peak = Math.max(0, g, ...nums);
+  if (peak <= 0) return 100;
+  const padded = peak * 1.08;
+  const step = padded >= 1000 ? 500 : padded >= 200 ? 50 : padded >= 50 ? 20 : padded >= 10 ? 5 : 1;
+  return Math.ceil(padded / step) * step;
+};
+
+const fmtChartDate = (k, opts) => new Date(`${k}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts });
+
+// Sparse, non-overlapping X-axis tick labels for 7-, 14-, and 28-day bar charts (empty string = tick omitted).
+export const chartTickLabels = (points = [], groupBy = 'day') => {
+  const list = Array.isArray(points) ? points : [];
+  const n = list.length;
+  return list.map((p, i) => {
+    if (groupBy === 'month') return fmtChartDate(p.key, { month: 'short' });
+    if (groupBy === 'week') return fmtChartDate(p.key, { month: 'short', day: 'numeric' });
+    if (n <= 7) return fmtChartDate(p.key, { weekday: 'short' });
+    if (n <= 14) {
+      const show = i === 0 || i === n - 1 || (i % 3 === 0 && n - 1 - i >= 2);
+      return show ? String(Number(p.key.slice(8))) : '';
+    }
+    const show = i === 0 || i === n - 1 || (i % 7 === 0 && n - 1 - i >= 4);
+    if (!show) return '';
+    if (i === 0 || i === n - 1) return fmtChartDate(p.key, { month: 'short', day: 'numeric' });
+    return String(Number(p.key.slice(8)));
+  });
 };

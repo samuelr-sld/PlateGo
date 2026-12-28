@@ -40,7 +40,7 @@ def _coefficients() -> dict:
 @dataclass(frozen=True)
 class Settings:
     # --- model artifacts (located during the repository audit) ---
-    yolo_weights: Path = field(default_factory=lambda: _env("YOLO_WEIGHTS", REPO_ROOT / "weights" / "yolo11s_food_best.pt", Path))  # Raspberry Pi: YOLO_WEIGHTS=weights/yolo11s_food_best_ncnn_model (needs pip install ncnn; exported at imgsz=384,640 to match 16:9 camera frames)
+    yolo_weights: Path = field(default_factory=lambda: _env("YOLO_WEIGHTS", REPO_ROOT / "weights" / "yolo11s_food_best.pt", Path))  # Raspberry Pi: TESTBENCH_YOLO_WEIGHTS=weights/yolo11s_food_best_ncnn_model (needs pip install ncnn; exported at imgsz=384,640 to match 16:9 camera frames)
     mobilenet_weights: Path = field(default_factory=lambda: _env("MOBILENET_WEIGHTS", REPO_ROOT / "weights" / "mobilenet_v3_food101_best.pt", Path))
     # Saved by train_mobnet.py next to the checkpoint; used only to cross-check the class list stored inside the checkpoint.
     class_names_json: Path = field(default_factory=lambda: _env("CLASS_NAMES_JSON", REPO_ROOT / "mobilenet_pipeline" / "models" / "class_names.json", Path))
@@ -77,6 +77,7 @@ class Settings:
     max_store_bytes: int = field(default_factory=lambda: _env("MAX_STORE_MB", 512, int) * 1024 * 1024)
 
     # --- same-region duplicate handling: two segments are one physical region only if their *masks* overlap this strongly (IoU) ---
+    containment_ratio: float = field(default_factory=lambda: _env("CONTAINMENT_RATIO", 0.8, float))  # share of a mask inside a larger one before it merges into it (pepperoni -> pizza)
     duplicate_mask_iou: float = field(default_factory=lambda: _env("DUPLICATE_MASK_IOU", 0.7, float))
 
     # --- USDA nutrition cache (SQLite, populated once by scripts/usda_import.py; the API key is never used by the server) ---
@@ -118,6 +119,8 @@ class Settings:
     scale_baud: int = field(default_factory=lambda: _env("SCALE_BAUD", 115200, int))
     scale_tare_g: float = field(default_factory=lambda: _env("SCALE_TARE_G", 0.0, float))     # fallback plate weight when no saved plate matches; keep 0 when using saved plates (it is subtracted before the camera runs)
     scale_min_net_g: float = field(default_factory=lambda: _env("SCALE_MIN_NET_G", 5.0, float))   # lighter than this is noise, not a meal
+    # Raspberry Pi only (start-scanner.sh sets it): lets the app power the Pi off. Never on the laptop.
+    allow_shutdown: bool = field(default_factory=lambda: _env("ALLOW_SHUTDOWN", "0") == "1")
     host: str = field(default_factory=lambda: _env("HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: _env("PORT", 8000, int))
 

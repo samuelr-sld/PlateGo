@@ -120,6 +120,8 @@ class CameraService:
         cv2 = self._cv2()
         flag = _backend_flag(cv2, self.backend, source)
         cap = self._factory(source, flag) if self._factory else cv2.VideoCapture(source, flag)
+        if self.width and cap.isOpened():   # V4L2 defaults to YUYV, which many webcams cap at 640x480
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         return cap
 
     def _run(self, fn: Callable, source: Source):

@@ -26,7 +26,7 @@ export const TodayCard = ({ overview, onSetGoals }) => {
             {lead(c)}{fmt(c.total)}
           </Text>
           <Text style={[type.caption, { color: colors.textSecondary }]}>
-            {c.goal ? `of ${c.goal} kcal` : 'kcal'}
+            {c.goal ? `of ${fmt(c.goal)} kcal` : 'kcal'}
           </Text>
         </Ring>
         <View style={[s.macros, { gap: space.md }]}>
@@ -105,8 +105,8 @@ export const ScaleCard = ({ link, onManagePlates, style }) => {
 };
 
 // Compact meal row matching docs/design/reference_ui.png: food summary, colored macro mini-text, tabular kcal.
-export const MealRow = ({ meal, onPress, style }) => {
-  const { colors, nutrition, space, type } = useTheme();
+export const MealRow = React.memo(({ meal, onPress, style }) => {
+  const { colors, radius, space, type } = useTheme();
   const estimate = meal.tag?.label === 'Estimated';
   const kcal = `${estimate && meal.totalCalories != null ? '~' : ''}${fmt(meal.totalCalories)}`;
   const syncText = meal.sync === 'conflict' ? ' · Needs your choice' : meal.sync === 'pending' ? ' · Not synced' : '';
@@ -129,7 +129,17 @@ export const MealRow = ({ meal, onPress, style }) => {
       accessibilityHint="Opens meal details"
       style={[{ marginBottom: space.sm }, style]}
     >
-      <Card padded={false} style={{ paddingHorizontal: space.md, paddingVertical: space.md }}>
+      <View
+        style={[
+          s.mealRowBox,
+          {
+            borderColor: colors.liquid.border,
+            borderRadius: radius.lg,
+            paddingHorizontal: space.md,
+            paddingVertical: space.md,
+          },
+        ]}
+      >
         <View style={[s.rowWrap, { gap: space.md }]}>
           <View style={{ flex: 1 }}>
             <View style={[s.titleRow, { gap: space.xs }]}>
@@ -142,33 +152,33 @@ export const MealRow = ({ meal, onPress, style }) => {
               {meal.title} · {meal.time}{syncText}
             </Text>
             <View style={[s.miniMacros, { gap: space.sm, marginTop: 6 }]}>
-              <Text style={[type.caption, s.miniMacro, { color: nutrition.protein }]}>
+              <Text style={[type.caption, s.miniMacro, { color: colors.nutritionText.protein }]}>
                 {fmt(meal.totalProtein)}P
               </Text>
-              <Text style={[type.caption, s.miniMacro, { color: nutrition.carbs }]}>
+              <Text style={[type.caption, s.miniMacro, { color: colors.nutritionText.carbs }]}>
                 {fmt(meal.totalCarbs)}C
               </Text>
-              <Text style={[type.caption, s.miniMacro, { color: nutrition.fat }]}>
+              <Text style={[type.caption, s.miniMacro, { color: colors.nutritionText.fat }]}>
                 {fmt(meal.totalFat)}F
               </Text>
               {meal.totalFiber != null && (
-                <Text style={[type.caption, s.miniMacro, { color: nutrition.fiber }]}>
-                  {meal.totalFiber}g fibre
+                <Text style={[type.caption, s.miniMacro, { color: colors.nutritionText.fiber }]}>
+                  {fmt(meal.totalFiber)}g fiber
                 </Text>
               )}
             </View>
           </View>
           <View style={s.kcalBox}>
-            <Text style={[type.number, { color: colors.text, fontSize: 19, lineHeight: 24 }]} numberOfLines={1} adjustsFontSizeToFit>
+            <Text style={[type.number, { color: colors.text, fontSize: 19, lineHeight: 24, textAlign: 'center' }]} numberOfLines={1} adjustsFontSizeToFit>
               {kcal}
             </Text>
-            <Text style={[type.caption, { color: colors.textMuted }]}>kcal</Text>
+            <Text style={[type.caption, { color: colors.textMuted, textAlign: 'center' }]}>kcal</Text>
           </View>
         </View>
-      </Card>
+      </View>
     </SpringPress>
   );
-};
+});
 
 export const MealCard = MealRow;
 
@@ -190,5 +200,11 @@ const s = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center' },
   miniMacros: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   miniMacro: { fontWeight: '700', fontVariant: ['tabular-nums'] },
-  kcalBox: { alignItems: 'flex-end', minWidth: 52 },
+  mealRowBox: {
+    minHeight: MIN_TOUCH,
+    backgroundColor: 'transparent',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderCurve: 'continuous',
+  },
+  kcalBox: { alignItems: 'center', minWidth: 52 },
 });

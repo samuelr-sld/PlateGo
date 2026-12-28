@@ -64,7 +64,8 @@ def test_all_four_demo_foods_are_listed():
 
 def test_meal_1_hotdog_egg_rice():
     c, rid, res = serve([(48, "sausage"), (23, "egg"), (65, "rice")])
-    assert [r["status"] for r in res["regions"]] == ["needs_confirmation"] * 3
+    # every food here reaches CONFIDENT (0.8) and is auto-confirmed; the user can still re-confirm or pick another USDA record below
+    assert [r["status"] for r in res["regions"]] == ["confirmed"] * 3
     hd = confirm(c, rid, 1, "sausage", w=60).json()
     assert hd["nutrition"]["status"] == "ok" and hd["nutrition"]["usda_record"]["fdc_id"] == HOTDOG   # single record, user-confirmed label
     # egg and rice need an explicit preparation: nothing is guessed

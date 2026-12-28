@@ -14,5 +14,6 @@ done
 [[ -n ${PLATEGO_AI_TOKEN:-} ]] || { echo "PLATEGO_AI_TOKEN is not set (copy the laptop's token into /etc/platego.env)" >&2; exit 1; }
 
 export TESTBENCH_HOST=$ip
-export YOLO_WEIGHTS=${YOLO_WEIGHTS:-weights/yolo11s_food_best_ncnn_model}
+export TESTBENCH_ALLOW_SHUTDOWN=1
+export TESTBENCH_YOLO_WEIGHTS=${TESTBENCH_YOLO_WEIGHTS:-weights/yolo11s_food_best_ncnn_model}
 exec ./venv/bin/python -m testbench
