@@ -6,8 +6,8 @@ import { openNodeDb } from '../data/nodeSqliteAdapter.mjs';
 import { migrate } from '../data/schema.js';
 import { createMealRepository } from '../data/mealRepository.js';
 import { createNutritionTools } from '../domain/nutritionTools.js';
-import { ask, planFallback, ungroundedNumbers, parseReply, MAX_ROUNDS, systemPrompt } from './assistant.js';
-import { createGatewayProvider, createMockProvider, normalizeBaseUrl, AiError } from './providers.js';
+import { ask, planFallback, ungroundedNumbers, parseReply, MAX_ROUNDS, systemPrompt, humanDate, humanizeAnswerDates, formatToolsUsed } from './assistant.js';
+import { createGatewayProvider, createMockProvider, normalizeBaseUrl, AiError, AI_MESSAGES } from './providers.js';
 
 const TODAY = '2026-10-11'; // a Sunday
 const food = (name, grams, calories, protein, carbs, fat) => ({ name, grams, per100g: { calories, protein, carbs, fat } });
@@ -55,16 +55,17 @@ test('built-in provider answers the example questions from the engine, with evid
   const ctx = await setup();
   const yesterday = await run(ctx, 'How much protein did I consume yesterday?');
   assert.deepEqual(yesterday.trace.tools, ['get_nutrition_summary']);
+  assert.deepEqual(yesterday.tools, ['get_nutrition_summary']);
   assert.match(yesterday.text, /protein 43\.8 g/); // adobo 37.5 + sample 6.25, from the engine
   assert.equal(yesterday.source, 'fallback');
-  assert.ok(yesterday.notes.includes('Includes 1 SAMPLE demo meal(s)'));
-  assert.ok(yesterday.notes.includes('1 meal(s) are camera scan estimates'));
+  assert.ok(yesterday.notes.includes('Includes 1 sample meal'));
+  assert.ok(yesterday.notes.includes('1 meal is a camera scan estimate'));
 
   const today = await run(ctx, 'How much protein did I consume today?');
-  assert.match(today.text, /No meals are logged for Sunday 2026-10-11/);
+  assert.match(today.text, /No meals are logged for Sunday, October 11/);
 
   const week = await run(ctx, 'Summarize my nutrition this week.');
-  assert.match(week.text, /calendar week Mon 2026-10-05 to Sun 2026-10-11: 5 meal\(s\) on 4 day\(s\)/i);
+  assert.match(week.text, /week of October 5 to October 11: 5 meals on 4 days/i);
   assert.match(week.text, /calories 1740 kcal/);
   assert.match(week.text, /protein at least 73\.3 g/); // the mystery bowl's protein is unknown, not zero
   assert.ok(week.notes.some((n) => /Protein unknown in 1 meal/.test(n)));
@@ -74,13 +75,13 @@ test('built-in provider answers the example questions from the engine, with evid
   assert.match(cmp.text, /calories 435 vs 130 kcal \(\+305, \+235%\)/);
 
   const carbs = await run(ctx, 'Which day had the most carbohydrates?');
-  assert.match(carbs.text, /highest 56 g on 2026-10-06/);
+  assert.match(carbs.text, /highest 56 g on October 6/);
   assert.equal(carbs.charts.length, 1);
   assert.equal(carbs.charts[0].points.find((p) => p.key === '2026-10-09').value, null); // unknown day stays unknown
 
   const freq = await run(ctx, 'What foods do I eat most frequently?');
   assert.match(freq.text, /rice \(2 meals\)/);
-  assert.match(freq.text, /"chicken" appears in 1 logged meal name/);
+  assert.match(freq.text, /"chicken" appears in 1 logged meal name\./);
 
   const goals = await run(ctx, 'What nutritional goals have I configured?');
   assert.match(goals.text, /protein 100 g/);
@@ -95,9 +96,23 @@ test('built-in provider answers the example questions from the engine, with evid
   assert.doesNotMatch(systemPrompt(TODAY), /preparation_method/); // not advertised to the model, still valid in the contract
 
   const followUp = await run(ctx, 'And what about last week?', ctx.mock, { history: [{ role: 'user', content: 'Summarize my nutrition this week.' }, { role: 'assistant', content: week.text }] });
-  assert.match(followUp.text, /calendar week Mon 2026-09-28 to Sun 2026-10-04: 1 meal/i);
+  assert.match(followUp.text, /week of September 28 to October 4: 1 meal/i);
 
   for (const r of [yesterday, week, cmp, carbs, freq, goals, ideas, fried, followUp]) assert.equal(r.notice, undefined, r.text);
+});
+
+test('conversational dates, tool labels, and jargon-free AI error copy', () => {
+  assert.equal(humanDate('2026-12-12'), 'December 12');
+  assert.equal(humanDate('2026-09-15'), 'September 15');
+  assert.equal(
+    humanizeAnswerDates('From 2026-12-12 and 09-15-26 to 12/16/2026, macro split 4/4/9 gave 1,740 kcal.'),
+    'From December 12 and September 15 to December 16, macro split 4/4/9 gave 1,740 kcal.'
+  );
+  assert.equal(formatToolsUsed(['get_nutrition_summary', 'get_food_patterns', 'get_nutrition_summary']), 'Used Nutrition summary · Food patterns');
+  assert.equal(formatToolsUsed([]), '');
+  for (const msg of Object.values(AI_MESSAGES)) {
+    assert.doesNotMatch(msg, /laptop ai|ollama|gateway|env\.local|pairing token|pull command/i);
+  }
 });
 
 test('calendar weeks and rolling 7-day periods are planned and labelled differently', () => {
@@ -222,7 +237,7 @@ test('an answer built on the wrong tool gets one hint naming the expected tool',
   const r = await run(ctx, 'Which day had the most carbs?', model);
   assert.match(model.sent[2].at(-1).content, /render_nutrition_chart/);
   assert.equal(r.trace.nudges, 1);
-  assert.equal(r.text, 'Your highest day was 2026-10-06 with 56 g.');
+  assert.equal(r.text, 'Your highest day was October 6 with 56 g.');
 });
 
 test('tool-call rounds are bounded, and unparseable replies end in a built-in answer', async () => {
@@ -374,4 +389,27 @@ test('conversations are ordered, isolated per identity, bounded, clearable and s
   assert.deepEqual(await repo.getConversation(), []);
   await repo.setIdentity('uidB');
   assert.deepEqual((await repo.getConversation()).map((m) => m.text), ['B asks']); // another identity's history is untouched
+});
+
+test('systemPrompt and built-in fallback include preferred name only when set and greet once per conversation', async () => {
+  assert.doesNotMatch(systemPrompt(TODAY), /preferred name/i);
+  const withName = systemPrompt(TODAY, 'John');
+  assert.match(withName, /preferred name is John/i);
+  assert.match(withName, /not in every reply/i);
+
+  const ctx = await setup();
+  const model = scripted(
+    { tool: 'get_nutrition_summary', arguments: { period: 'day', date: '2026-10-10' } },
+    { answer: 'You logged 1740 kcal.' },
+  );
+  await run(ctx, 'Summarize yesterday.', model, { displayName: 'John' });
+  assert.match(model.sent[0][0].content, /preferred name is John/i);
+
+  const turn1 = await run(ctx, 'How much protein did I consume yesterday?', ctx.mock, { displayName: 'John' });
+  assert.match(turn1.text, /^Hi John — /);
+  const turn2 = await run(ctx, 'And what about last week?', ctx.mock, {
+    displayName: 'John',
+    history: [{ role: 'user', content: 'How much protein did I consume yesterday?' }, { role: 'assistant', content: turn1.text }],
+  });
+  assert.doesNotMatch(turn2.text, /^Hi John — /);
 });

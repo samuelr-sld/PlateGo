@@ -5,32 +5,22 @@
   "foodseg103:other ingredients",
   "foodseg103:sauce",
   "foodseg103:soup",
-  "foodseg103:fried meat",
   "food101:beef_carpaccio",
   "food101:beet_salad",
   "food101:cannoli",
-  "food101:caprese_salad",
   "food101:croque_madame",
   "food101:escargots",
   "food101:fish_and_chips",
-  "food101:french_onion_soup",
-  "food101:greek_salad",
-  "food101:huevos_rancheros",
   "food101:lobster_roll_sandwich",
   "food101:macarons",
-  "food101:onion_rings",
   "food101:panna_cotta",
   "food101:poutine",
-  "food101:prime_rib",
-  "food101:pulled_pork_sandwich",
   "food101:risotto",
   "food101:sashimi",
   "food101:seaweed_salad",
   "food101:shrimp_and_grits",
   "food101:spaghetti_carbonara",
-  "food101:strawberry_shortcake",
-  "food101:takoyaki",
-  "food101:tuna_tartare"
+  "food101:takoyaki"
  ],
  "mappings": [
   {
@@ -1980,6 +1970,116 @@
      "fdc_id": 2708312,
      "preparation": "prepared",
      "expect": "Waffle, NFS"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "french_onion_soup",
+   "records": [
+    {
+     "fdc_id": 2710108,
+     "preparation": "prepared",
+     "expect": "soup, french onion"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "greek_salad",
+   "records": [
+    {
+     "fdc_id": 2709830,
+     "preparation": "prepared",
+     "expect": "greek salad, no dressing"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "caprese_salad",
+   "records": [
+    {
+     "fdc_id": 2705818,
+     "preparation": "prepared",
+     "expect": "mozzarella cheese, tomato, and basil"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "huevos_rancheros",
+   "records": [
+    {
+     "fdc_id": 2707191,
+     "preparation": "prepared",
+     "expect": "huevos rancheros"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "onion_rings",
+   "records": [
+    {
+     "fdc_id": 2710055,
+     "preparation": "prepared",
+     "expect": "fried onion rings"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "prime_rib",
+   "records": [
+    {
+     "fdc_id": 168679,
+     "preparation": "cooked",
+     "expect": "prime, cooked, roasted"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "pulled_pork_sandwich",
+   "records": [
+    {
+     "fdc_id": 2706975,
+     "preparation": "prepared",
+     "expect": "barbecue pork sandwich, on white bun"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "strawberry_shortcake",
+   "records": [
+    {
+     "fdc_id": 2707896,
+     "preparation": "prepared",
+     "expect": "cake, strawberry shortcake"
+    }
+   ]
+  },
+  {
+   "taxonomy": "food101",
+   "label": "tuna_tartare",
+   "records": [
+    {
+     "fdc_id": 2706308,
+     "preparation": "raw",
+     "expect": "fish, tuna, raw"
+    }
+   ]
+  },
+  {
+   "taxonomy": "foodseg103",
+   "label": "fried meat",
+   "records": [
+    {
+     "fdc_id": 2705889,
+     "preparation": "cooked",
+     "expect": "pork bacon, smoked or cured, cooked"
     }
    ]
   }

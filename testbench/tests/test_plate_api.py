@@ -69,10 +69,10 @@ def test_meal_1_hotdogs_egg_rice_end_to_end(tmp_path):
     c, rid, masks, s = make_client([(48, "sausage"), (23, "egg"), (65, "rice")], tmp_path)
     assert analysis(c, rid)["allocation_status"] is None and set(analysis(c, rid)["missing_inputs"]) == {"plate_calibration", "total_weight"}
     setup_meal(c, rid, 300.0)
-    # nothing confirmed yet: the weight is held back, never handed to anyone
+    # sausage (0.9) and egg (0.8) reach CONFIDENT and are auto-confirmed; rice (0.7) still needs the user, so its weight is held back
     a = analysis(c, rid)
-    assert a["allocation_status"] == "allocation_partial" and a["allocation"]["unresolved_weight_g"] == 300.0
-    assert a["nutrition"]["totals"] is None and a["completeness_status"] == "incomplete"
+    assert a["allocation_status"] == "allocation_partial" and a["allocation"]["unresolved_weight_g"] == 140.0
+    assert a["nutrition"]["totals"] is not None and a["completeness_status"] == "incomplete"     # the sausage already counts, the meal is not complete
 
     confirm(c, rid, 1, "sausage")
     confirm(c, rid, 2, "egg", fdc=EGG_BOILED)

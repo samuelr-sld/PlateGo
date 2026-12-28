@@ -58,9 +58,9 @@ def test_timings_are_recorded_and_consistent():
     assert t["yolo_ultralytics_breakdown_ms"] == {"preprocess": 1.0, "inference": 2.0, "postprocess": 3.0}
 
 
-def test_classifier_receives_the_masked_crop_not_the_bbox_crop():
-    """A disc inside a square box on a gray background: the box corners lie outside the mask. With the masked crop
-    they are black; the bbox crop would show the gray (128) background there."""
+def test_classifier_receives_the_bbox_crop_with_background_not_the_masked_crop():
+    """A disc inside a square box on a gray background: the box corners lie outside the mask. Food-101 dishes need context,
+    so the classifier gets the box crop (gray 128 corners), not the masked one (black corners)."""
     img, dets = color_scene()
     pipe, _, cls = make_pipeline(detections=[dets[2]])
     seen = []
@@ -68,8 +68,8 @@ def test_classifier_receives_the_masked_crop_not_the_bbox_crop():
     cls.classify = lambda ts: (seen.extend(ts), orig(ts))[1]
     pipe.process_upload(_upload_bytes(img), "m.jpg")
     corner = seen[0][:, :6, :6]                                           # top-left corner of the 224x224 tensor
-    black = torch.tensor([(0 - m) / s for m, s in zip((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))]).view(3, 1, 1)
-    assert torch.allclose(corner, black.expand(3, 6, 6), atol=1e-4)
+    gray = torch.tensor([(128 / 255 - m) / s for m, s in zip((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))]).view(3, 1, 1)
+    assert torch.allclose(corner, gray.expand(3, 6, 6), atol=0.05)
 
 
 def test_inference_error_becomes_failed_record_without_leaking_internals():

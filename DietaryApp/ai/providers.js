@@ -12,18 +12,18 @@ export class AiError extends Error {
   }
 }
 
-// What the user reads when laptop AI cannot answer. The diary and dashboards never depend on any of this.
+// What the user reads when the assistant cannot answer. The diary and dashboards never depend on any of this.
 export const AI_MESSAGES = {
-  not_configured: 'Laptop AI is not set up on this build (DietaryApp/.env.local is missing).',
-  unreachable: 'The laptop AI gateway cannot be reached. Check that the laptop is on the same Wi-Fi and the gateway is running.',
-  unauthorized: 'The laptop rejected this app\'s token. Restart Expo after changing the pairing token.',
-  busy: 'The laptop AI is busy with another request. Try again in a moment.',
-  timeout: 'The laptop AI took too long to answer.',
-  ollama_unavailable: 'The gateway is running, but Ollama is not. Start the Ollama app on the laptop.',
-  model_missing: 'The AI model is not installed on the laptop (see the gateway window for the pull command).',
-  cancelled: 'Request cancelled.',
-  bad_response: 'The laptop AI sent an unexpected response.',
-  gateway_error: 'The laptop AI gateway reported an error.',
+  not_configured: 'Answered directly from your meal log.',
+  unreachable: 'Could not reach the assistant right now, so I answered directly from your meal log.',
+  unauthorized: 'Could not connect to the assistant right now, so I answered directly from your meal log.',
+  busy: 'The assistant is busy right now. Try again in a moment.',
+  timeout: 'That took a bit too long, so I answered directly from your meal log.',
+  ollama_unavailable: 'The assistant is offline right now, so I answered directly from your meal log.',
+  model_missing: 'The assistant is not ready yet, so I answered directly from your meal log.',
+  cancelled: 'Stopped.',
+  bad_response: 'Answered directly from your meal log.',
+  gateway_error: 'Could not reach the assistant right now, so I answered directly from your meal log.',
 };
 const fail = (code, retryable = false) => new AiError(code, AI_MESSAGES[code], retryable);
 
@@ -92,7 +92,7 @@ export const createGatewayProvider = ({ baseUrl, token, chatTimeoutMs = 120000, 
 
   return {
     id: 'laptop',
-    label: 'Laptop AI (Ollama)',
+    label: 'Assistant',
     async health({ signal } = {}) {
       try {
         const h = await request('/v1/health', { signal, timeoutMs: healthTimeoutMs, requestId: newId() });
@@ -116,8 +116,8 @@ export const createGatewayProvider = ({ baseUrl, token, chatTimeoutMs = 120000, 
 // results alone. Used by tests, for offline UI work, and as the fallback when laptop AI is unavailable.
 export const createMockProvider = ({ today }) => ({
   id: 'offline',
-  label: 'Built-in answers (no AI)',
-  health: async () => ({ ok: true, message: 'Answers come straight from your diary; no language model.' }),
+  label: 'Meal diary',
+  health: async () => ({ ok: true, message: 'Answers come directly from your meal log.' }),
   async chat({ messages, signal }) {
     if (signal?.aborted) throw fail('cancelled');
     return { content: JSON.stringify(mockReply(messages, today())), model: 'built-in' };

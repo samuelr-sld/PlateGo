@@ -1,14 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, Easing, Image, KeyboardAvoidingView, Platform,
+  ActivityIndicator, Alert, Animated, Easing, Image, Keyboard, KeyboardAvoidingView, Platform,
   ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatPlateDiameter, validatePlateRegistration } from '../domain/plates';
-import { Banner, Button, Card, EmptyState, Icon, Press, Screen, SheetHeader, TAB_BAR_CLEARANCE, useReduceMotion, useTabBarAutoHide } from './glass';
+import { formatPlateDiameter, requestScannerShutdown, SHUTDOWN_MESSAGES, validatePlateRegistration } from '../domain/plates';
+import { Banner, Button, Card, EmptyState, fmt, Icon, Press, Screen, SheetHeader, TAB_BAR_CLEARANCE, useReduceMotion } from './glass';
 import { MIN_TOUCH, motion, radius, space, type, useTheme } from './theme';
 
 const REGISTRATION_SECONDS = 120;
+
+const describePlatesError = (err) => {
+  const msg = String(err?.message ?? err ?? '').trim();
+  if (!msg || /network request failed|failed to fetch|abort|timeout/i.test(msg)) {
+    return 'Make sure the scanner is on and Tailscale is connected.';
+  }
+  return msg;
+};
 
 const confirmDelete = (name, onYes) => {
   const title = `Delete "${name}"?`;
@@ -19,6 +27,22 @@ const confirmDelete = (name, onYes) => {
   }
   Alert.alert(title, msg, [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: onYes }]);
 };
+
+const confirmShutdown = ({ title, message, cancelLabel, confirmLabel }) => new Promise((resolve) => {
+  if (Platform.OS === 'web') {
+    resolve(Boolean(globalThis.confirm?.(`${title}\n\n${message}`)));
+    return;
+  }
+  Alert.alert(
+    title,
+    message,
+    [
+      { text: cancelLabel, style: 'cancel', onPress: () => resolve(false) },
+      { text: confirmLabel, style: 'destructive', onPress: () => resolve(true) },
+    ],
+    { cancelable: true, onDismiss: () => resolve(false) },
+  );
+});
 
 const StaggerCard = ({ index, children }) => {
   const noMotion = useReduceMotion();
@@ -83,13 +107,12 @@ const PlateThumbnail = ({ source, plateName, size = 56, style }) => {
   );
 };
 
-export default function PlatesScreen({ getClient, onClose }) {
-  return <PlatesContent getClient={getClient} onClose={onClose} />;
+export default function PlatesScreen({ getClient, onScannerShutdown, onClose }) {
+  return <PlatesContent getClient={getClient} onScannerShutdown={onScannerShutdown} onClose={onClose} />;
 }
 
-function PlatesContent({ getClient, onClose }) {
+function PlatesContent({ getClient, onScannerShutdown, onClose }) {
   const insets = useSafeAreaInsets();
-  const onTabScroll = useTabBarAutoHide({ manage: !onClose });
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const noMotion = useReduceMotion();
@@ -100,6 +123,16 @@ function PlatesContent({ getClient, onClose }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [shuttingDown, setShuttingDown] = useState(false);
+  const [shutdownError, setShutdownError] = useState(null);
+  const [androidKbH, setAndroidKbH] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    const s1 = Keyboard.addListener('keyboardDidShow', (e) => setAndroidKbH(e?.endCoordinates?.height ?? 0));
+    const s2 = Keyboard.addListener('keyboardDidHide', () => setAndroidKbH(0));
+    return () => { s1.remove(); s2.remove(); };
+  }, []);
 
   const [name, setName] = useState('');
   const [formErrors, setFormErrors] = useState([]);
@@ -131,8 +164,9 @@ function PlatesContent({ getClient, onClose }) {
     setError(null);
     try {
       setPlates(await c.listPlates());
+      setShuttingDown(false);
     } catch (e) {
-      setError(e.message);
+      setError(describePlatesError(e));
     } finally {
       setLoading(false);
     }
@@ -300,13 +334,37 @@ function PlatesContent({ getClient, onClose }) {
     }
   };
 
+  const handleShutdownScanner = async () => {
+    if (!client || busy || shuttingDown) return;
+    const res = await requestScannerShutdown({
+      confirm: confirmShutdown,
+      shutdown: async () => {
+        setBusy(true);
+        setShutdownError(null);
+        try {
+          return await client.shutdownScanner();
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+    if (res.status === 'shutting_down') {
+      setShuttingDown(true);
+      setError(null);
+      setShutdownError(null);
+      onScannerShutdown?.();
+    } else if (res.status === 'error') {
+      setShutdownError(res.message);
+    }
+  };
+
   return (
     <Screen edges={onClose ? ['top', 'bottom'] : ['top']}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <ScrollView onScroll={onClose ? undefined : onTabScroll} scrollEventThrottle={16}
+          <ScrollView
             contentContainerStyle={{
               padding: space.lg,
-              paddingBottom: onClose ? Math.max(insets.bottom, space.xl) : TAB_BAR_CLEARANCE + insets.bottom,
+              paddingBottom: (onClose ? Math.max(insets.bottom, space.xl) : TAB_BAR_CLEARANCE + insets.bottom) + androidKbH,
             }}
             keyboardShouldPersistTaps="handled"
           >
@@ -318,21 +376,30 @@ function PlatesContent({ getClient, onClose }) {
             </Text>
           )}
 
-          {!paired && (
+          {!paired && !shuttingDown && (
             <Banner
               tone="danger"
               title="Can't reach PlateGo"
-              body="Make sure the laptop is on and Tailscale is connected on both devices."
+              body="Make sure the scanner is on and Tailscale is connected."
               action={{ label: 'Retry', onPress: retryConnect }}
             />
           )}
 
-          {error && (
+          {shuttingDown && (
+            <Banner
+              tone="info"
+              title="Scanner is turning off"
+              body={SHUTDOWN_MESSAGES.shuttingDown}
+              action={paired ? { label: 'Check again', onPress: () => loadPlates() } : undefined}
+            />
+          )}
+
+          {error && !shuttingDown && (
             <Banner
               tone="danger"
-              title="Could not reach plate registry"
+              title="Scanner offline"
               body={error}
-              action={mode === 'list' && paired ? { label: 'Retry', onPress: () => loadPlates() } : undefined}
+              action={paired ? { label: 'Retry', onPress: () => loadPlates() } : undefined}
             />
           )}
 
@@ -345,13 +412,13 @@ function PlatesContent({ getClient, onClose }) {
                     <Text style={[type.body, { color: colors.textSubtle }]}>Loading saved plates…</Text>
                   </View>
                 </Card>
-              ) : plates.length === 0 ? (
+              ) : !error && plates.length === 0 ? (
                 <EmptyState
                   title="No saved plates"
                   body="Register an empty plate once so scans subtract its exact weight and measure food area in cm²."
-                  action={{ label: busy ? 'Starting…' : 'Register a plate', onPress: startRegistration }}
+                  action={!shuttingDown ? { label: busy ? 'Starting…' : 'Register a plate', onPress: startRegistration } : undefined}
                 />
-              ) : (
+              ) : plates.length > 0 ? (
                 <>
                   {plates.map((p, i) => {
                     const diam = formatPlateDiameter(p.diameter_mm);
@@ -367,7 +434,7 @@ function PlatesContent({ getClient, onClose }) {
                             <View style={{ flex: 1, gap: 2 }}>
                               <Text style={[type.headline, { color: colors.text }]}>{p.name}</Text>
                               <Text style={[type.footnote, { color: colors.textSubtle, fontVariant: ['tabular-nums'] }]}>
-                                {p.weight_g} g{diam ? ` · ${diam} diameter` : ''}
+                                {fmt(p.weight_g)} g{diam ? ` · ${diam} diameter` : ''}
                               </Text>
                             </View>
                             <Press
@@ -389,10 +456,33 @@ function PlatesContent({ getClient, onClose }) {
                     label={busy ? 'Starting…' : 'Register a plate'}
                     icon="plate"
                     onPress={startRegistration}
-                    disabled={busy}
+                    disabled={busy || shuttingDown}
                     style={{ marginTop: space.xs }}
                   />
                 </>
+              ) : null}
+              {!loading && (
+                <Card>
+                  <View style={{ gap: space.sm }}>
+                    <Text style={[type.headline, { color: colors.text }]}>Scanner</Text>
+                    <Text style={[type.footnote, { color: colors.textSubtle }]}>
+                      {shuttingDown
+                        ? SHUTDOWN_MESSAGES.shuttingDown
+                        : 'Safely shut down the Raspberry Pi before unplugging its power.'}
+                    </Text>
+                    {shutdownError && !shuttingDown && (
+                      <Text style={[type.footnote, { color: colors.status.error }]} accessibilityRole="alert">
+                        {shutdownError}
+                      </Text>
+                    )}
+                    <Button
+                      variant="danger"
+                      label={shuttingDown ? 'Turning off…' : 'Turn off scanner'}
+                      onPress={handleShutdownScanner}
+                      disabled={busy || shuttingDown || !client}
+                    />
+                  </View>
+                </Card>
               )}
             </View>
           )}

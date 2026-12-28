@@ -6,7 +6,7 @@ import { createMealRepository, DuplicateScanError } from '../data/mealRepository
 import { createScanClient, scanBaseUrl, startScanPolling } from '../data/scanClient.js';
 import { createNutritionTools } from './nutritionTools.js';
 import { parseDraft, toDraft } from './mealForm.js';
-import { scanToDraft, scanSnapshot, applyCandidate, applyPlateChoice } from './scan.js';
+import { scanToDraft, scanSnapshot, applyCandidate, applyPlateChoice, assessScanFood, candidateConfidenceForItem, sameFood } from './scan.js';
 import { localDayKey } from './meal.js';
 
 const cand = (label, per_100g) => ({ label, taxonomy: 'foodseg103', source: 'yolo', confidence: 0.8, per_100g, usda: per_100g && { fdc_id: 1 } });
@@ -117,4 +117,52 @@ test('picking a saved plate subtracts its weight and keeps it as provenance', ()
   assert.equal(snap.plate.plate.id, 'p1');
   assert.deepEqual(snap.area, { slices: [] });
   assert.throws(() => applyPlateChoice(s, { id: 'p2', weight_g: 700 }));
+});
+
+test('scan conflict (rice vs fried rice), agreement, uncertainty, and confidence lookup', () => {
+  assert.equal(sameFood('rice', 'fried rice'), false);
+  assert.equal(sameFood('pasta', 'spaghetti bolognese'), true);
+
+  const conflictFood = {
+    region_id: 1,
+    candidates: [
+      { label: 'rice', taxonomy: 'foodseg103', source: 'yolo', confidence: 0.91, per_100g: { energy_kcal: 130, protein_g: 2.7, carbs_g: 28, fat_g: 0.3 } },
+      { label: 'fried rice', taxonomy: 'food101', source: 'mobilenet', confidence: 0.88, per_100g: { energy_kcal: 163, protein_g: 3.9, carbs_g: 21, fat_g: 6.2 } },
+      { label: 'paella', taxonomy: 'food101', source: 'mobilenet', confidence: 0.08, per_100g: null },
+    ],
+  };
+  const assessed = assessScanFood(conflictFood);
+  assert.equal(assessed.status, 'conflict');
+  assert.equal(assessed.needsChoice, true);
+  assert.deepEqual(assessed.choices.slice(0, 2).map((c) => c.label), ['rice', 'fried rice']);
+
+  const draft = scanToDraft(scan({ foods: [conflictFood] }));
+  assert.equal(draft.items[0].resolved, false);
+  const resolved = applyCandidate(draft.items[0], assessed.choices[1].candidate);
+  assert.equal(resolved.name, 'fried rice');
+  assert.equal(resolved.calories, '163');
+  assert.equal(resolved.resolved, true);
+
+  const agreed = assessScanFood({
+    region_id: 2,
+    candidates: [
+      { label: 'pasta', taxonomy: 'foodseg103', source: 'yolo', confidence: 0.9, per_100g: { energy_kcal: 158 } },
+      { label: 'spaghetti bolognese', taxonomy: 'food101', source: 'mobilenet', confidence: 0.85, per_100g: { energy_kcal: 140 } },
+    ],
+  });
+  assert.equal(agreed.status, 'agreed');
+  assert.equal(agreed.needsChoice, false);
+
+  const uncertain = assessScanFood({
+    region_id: 3,
+    candidates: [
+      { label: 'soup', taxonomy: 'foodseg103', source: 'yolo', confidence: 0.55, per_100g: null },
+      { label: 'ramen', taxonomy: 'food101', source: 'mobilenet', confidence: 0.62, per_100g: null },
+    ],
+  });
+  assert.equal(uncertain.status, 'uncertain');
+  assert.equal(uncertain.needsChoice, true);
+
+  assert.equal(candidateConfidenceForItem(conflictFood, 'Fried Rice').confidencePct, 88);
+  assert.equal(candidateConfidenceForItem(conflictFood, 'homemade soup'), null);
 });

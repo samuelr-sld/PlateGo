@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
-import { AccessibilityInfo, PanResponder, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { AccessibilityInfo, PanResponder, Platform, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import Animated, { Easing, useAnimatedProps, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { BlurTargetView, BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import {
   AnimatedBar,
   AnimatedRing,
@@ -14,8 +14,10 @@ import {
   SpringPress,
   useMotionReduced,
 } from './motion';
-import { clampTabOffset, nextTabBarHidden, resolveDraggedTabIndex, swipeTabBarHidden } from './navLogic';
+import { clampTabOffset, resolveDraggedTabIndex } from './navLogic';
 import { elevation, MIN_TOUCH, motion, radius, space, type, useTheme } from './theme';
+
+const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 export {
   AnimatedBar,
@@ -44,11 +46,17 @@ AccessibilityInfo.addEventListener?.('reduceTransparencyChanged', setReduceTrans
 export const useReduceTransparency = () =>
   useSyncExternalStore((f) => { transparencySubs.add(f); return () => transparencySubs.delete(f); }, () => reduceTransparency);
 
-export const fmt = (v) => (v == null ? '—' : v);
+export const fmt = (v) => {
+  if (v == null) return '—';
+  if (typeof v === 'number') {
+    return Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 1 }) : '—';
+  }
+  return v;
+};
 export const cap = (c) => c[0].toUpperCase() + c.slice(1);
 export const DOCK_HEIGHT = 80;
-export const TAB_BAR_HEIGHT = 72;
-export const TAB_BAR_CLEARANCE = 116;
+export const TAB_BAR_HEIGHT = 56;
+export const TAB_BAR_CLEARANCE = 76;
 
 const DEFAULT_TABS = [
   { key: 'dashboard', label: 'Dashboard', icon: 'home' },
@@ -73,49 +81,83 @@ export const Press = ({ style, pressedStyle = { opacity: 0.7 }, onPressIn, onPre
   );
 };
 
-// Tab bar auto-hide: scrolling down hides it; a fast upward flick, reaching the top, or switching tabs shows it again.
-const tabBarStore = { hidden: false, subs: new Set() };
-const setTabBarHidden = (hidden) => {
-  if (tabBarStore.hidden === hidden) return;
-  tabBarStore.hidden = hidden;
-  tabBarStore.subs.forEach((f) => f());
-};
-const subscribeTabBar = (f) => { tabBarStore.subs.add(f); return () => tabBarStore.subs.delete(f); };
-export const showTabBar = () => setTabBarHidden(false);
-// One slide for the bar and anything riding with it (the Assistant input): long and soft so it glides rather than snaps.
-export const TAB_BAR_SLIDE = { duration: 420, easing: Easing.out(Easing.quad) };
-// Touch handlers for a view whose content may be too short to scroll: hide/show from the finger's swipe.
-export const useTabBarSwipe = () => {
-  const start = useRef(null);
-  return {
-    onTouchStart: (e) => { start.current = { y: e.nativeEvent.pageY, t: Date.now() }; },
-    onTouchEnd: (e) => {
-      if (!start.current) return;
-      setTabBarHidden(swipeTabBarHidden(tabBarStore.hidden, e.nativeEvent.pageY - start.current.y, Date.now() - start.current.t));
-      start.current = null;
-    },
-  };
-};
-export const useTabBarHidden = () => useSyncExternalStore(subscribeTabBar, () => tabBarStore.hidden);
-// Returns onScroll for a tab screen's ScrollView (pair with scrollEventThrottle={16}).
-// Each tab screen mounts on tab change, so this also sets the bar's starting state and shows it again on leave.
-export const useTabBarAutoHide = ({ startHidden = false, manage = true } = {}) => {
-  const last = useRef({ y: 0, t: 0 });
+// Solid background screen container with safe-area padding, optional scroll, ambient top glow, and optional fixed TabBar clearance.
+// A faint green bloom that breathes (opacity) and drifts (position) across the whole page. Static when motion is reduced.
+// Constant on purpose: it does not react to calorie intake (only the calorie ring does).
+const BreathingGlow = ({ id, color: customColor, peakOpacity }) => {
+  const { colors } = useTheme();
+  const reduced = useMotionReduced();
+  const drift = useSharedValue(0);
+  const drift2 = useSharedValue(0);
+  const breathe = useSharedValue(0);
   useEffect(() => {
-    if (!manage) return undefined;
-    setTabBarHidden(startHidden);
-    return () => showTabBar();
-  }, [startHidden, manage]);
-  return useCallback((e) => {
-    const y = e.nativeEvent.contentOffset.y;
-    const t = Date.now();
-    setTabBarHidden(nextTabBarHidden(tabBarStore.hidden, last.current, y, t));
-    last.current = { y, t };
-  }, []);
+    if (reduced) return undefined;
+    const loop = (v, ms) => { v.value = withRepeat(withTiming(1, { duration: ms, easing: Easing.inOut(Easing.sin) }), -1, true); };
+    loop(drift, 5500); loop(drift2, 7500); loop(breathe, 3200);
+    return () => { drift.value = 0; drift2.value = 0; breathe.value = 0; };
+  }, [reduced, drift, drift2, breathe]);
+  const style = useAnimatedStyle(() => ({
+    opacity: 0.55 + 0.45 * breathe.value,
+    transform: [{ translateX: -90 + 180 * drift.value }, { translateY: -60 + 220 * drift2.value }, { scale: 1 + 0.12 * breathe.value }],
+  }));
+  const peak = peakOpacity ?? colors.glow.heroBloomOpacity * 0.45; // "slight hint", well under the old card bloom
+  const color = customColor ?? colors.glow.heroBloom;
+  return (
+    <View style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]} pointerEvents="none">
+      <Animated.View style={[{ position: 'absolute', top: -120, bottom: -120, left: -160, right: -160 }, style]}>
+        <Svg width="100%" height="100%">
+          <Defs>
+            <RadialGradient id={id} cx="50%" cy="38%" r="60%">
+              <Stop offset="0%" stopColor={color} stopOpacity={String(Number(peak.toFixed(3)))} />
+              <Stop offset="60%" stopColor={color} stopOpacity={String(Number((peak * 0.3).toFixed(3)))} />
+              <Stop offset="100%" stopColor={color} stopOpacity="0" />
+            </RadialGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill={`url(#${id})`} />
+        </Svg>
+      </Animated.View>
+    </View>
+  );
 };
 
-// Solid background screen container with safe-area padding, optional scroll, ambient top glow, and optional floating TabBar clearance.
+export const OnboardingGlow = ({ color, opacity }) => {
+  const { colors } = useTheme();
+  const noTransparency = useReduceTransparency();
+  const rawId = useId();
+  const glowId = `onboardGlow_${rawId.replace(/[^a-zA-Z0-9]/g, '')}`;
+  if (noTransparency) return null;
+  return (
+    <BreathingGlow
+      id={glowId}
+      color={color ?? colors.primary}
+      peakOpacity={opacity ?? colors.onboarding?.glowOpacity ?? colors.glow.heroBloomOpacity}
+    />
+  );
+};
+
+// Pull-down-to-refresh control for any ScrollView/FlatList: `refreshControl={useRefreshControl(onRefresh)}`.
+// Returns undefined when there is nothing to refresh, so the list behaves as before.
+export const useRefreshControl = (onRefresh) => {
+  const { colors } = useTheme();
+  const [refreshing, setRefreshing] = useState(false);
+  if (!onRefresh) return undefined;
+  return (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={async () => {
+        setRefreshing(true);
+        try { await onRefresh(); } finally { setRefreshing(false); }
+      }}
+      tintColor={colors.primary}
+      colors={[colors.primary]}
+      progressBackgroundColor={colors.surface}
+    />
+  );
+};
+
 export const Screen = ({
+  onRefresh,
+  fullGlow = false,
   children,
   scroll = false,
   edges = ['top'],
@@ -137,10 +179,11 @@ export const Screen = ({
     paddingRight: edges.includes('right') ? insets.right : 0,
   };
   const extraBottom = tabSafe ? TAB_BAR_CLEARANCE + insets.bottom : 0;
-  const onTabScroll = useTabBarAutoHide({ manage: tabSafe && scroll });
+  const refreshControl = useRefreshControl(onRefresh);
   return (
     <View style={[s.flex, { backgroundColor: colors.background }, safeStyle, style]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={colors.background} />
+      {fullGlow && !noTransparency && <BreathingGlow id={ambientId} />}
       {ambientGlow && !noTransparency && (
         <View style={s.ambientWrap} pointerEvents="none">
           <Svg width="100%" height="100%">
@@ -157,10 +200,10 @@ export const Screen = ({
       {scroll ? (
         <ScrollView
           style={s.flex}
-          onScroll={tabSafe ? onTabScroll : undefined}
-          scrollEventThrottle={16}
           contentContainerStyle={[padded && s.pad, contentContainerStyle, extraBottom > 0 && { paddingBottom: extraBottom }]}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          refreshControl={refreshControl}
         >
           {children}
         </ScrollView>
@@ -462,6 +505,7 @@ export const Chip = ({ label, selected, onPress, disabled, style }) => {
     <SpringPress
       onPress={onPress}
       disabled={disabled}
+      hitSlop={4}
       accessibilityRole="button"
       accessibilityState={{ selected: !!selected, disabled: !!disabled }}
       pressedStyle={{ opacity: 0.8 }}
@@ -522,7 +566,7 @@ export const ProgressBar = ({ fraction = 0, tint, over = false, label, value, ta
 
 export const Ring = AnimatedRing;
 
-export const StatTile = ({ label, value, target, tint, fraction, over = false, caption, translucent = false, style }) => {
+export const StatTile = ({ label, value, target, tint, fraction, over = false, caption, translucent = false, plain = false, style }) => {
   const { colors } = useTheme();
   return (
     <View
@@ -534,10 +578,11 @@ export const StatTile = ({ label, value, target, tint, fraction, over = false, c
           borderCurve: 'continuous',
         },
         translucent && { borderTopColor: colors.glass.border },
+        plain && { backgroundColor: 'transparent', borderWidth: 0, alignItems: 'center' },
         style,
       ]}
     >
-      <View style={s.statTop}>
+      <View style={[s.statTop, plain && { justifyContent: 'center' }]}>
         {tint != null && <View style={[s.swatch, { backgroundColor: tint }]} />}
         <Text style={[type.caption, { color: colors.textSecondary, flexShrink: 1 }]} numberOfLines={1}>{label}</Text>
       </View>
@@ -545,7 +590,7 @@ export const StatTile = ({ label, value, target, tint, fraction, over = false, c
         {value ?? '—'}
         {target != null && <Text style={[type.caption, { color: colors.textSecondary }]}> / {target}</Text>}
       </Text>
-      {fraction != null && <AnimatedBar fraction={fraction} tint={tint} over={over} height={6} />}
+      {fraction != null && <AnimatedBar fraction={fraction} tint={tint} over={over} height={6} style={plain ? { alignSelf: 'stretch' } : undefined} />}
       {!!caption && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{caption}</Text>}
     </View>
   );
@@ -619,33 +664,244 @@ export const LoadingCard = () => {
   );
 };
 
+const AnimatedTabIcon = ({ name, isActive, size = 22 }) => {
+  const { colors } = useTheme();
+  const reduced = useMotionReduced();
+  const prevActiveRef = useRef(isActive);
+  const activeProg = useSharedValue(isActive ? 1 : 0);
+  const cue = useSharedValue(1);
+
+  useEffect(() => {
+    const wasActive = prevActiveRef.current;
+    prevActiveRef.current = isActive;
+    const target = isActive ? 1 : 0;
+    if (reduced) {
+      activeProg.value = target;
+      cue.value = 1;
+      return;
+    }
+    if (wasActive === isActive) return;
+    activeProg.value = withTiming(target, {
+      duration: isActive ? motion.tabIcon : motion.tabIconExit,
+      easing: Easing.out(Easing.cubic),
+    });
+    if (isActive) {
+      cue.value = 0;
+      cue.value = withTiming(1, {
+        duration: name === 'user' ? motion.tabNod : motion.tabIcon,
+        easing: Easing.out(Easing.cubic),
+      });
+    } else {
+      cue.value = 1;
+    }
+  }, [isActive, reduced, name, activeProg, cue]);
+
+  const outlineStyle = useAnimatedStyle(() => ({ opacity: 1 - activeProg.value }));
+  const activeLayerStyle = useAnimatedStyle(() => ({ opacity: activeProg.value }));
+  const homeBodyStyle = useAnimatedStyle(() => ({ transform: [{ translateY: 2 * (1 - cue.value) }] }));
+  const homeRoofProps = useAnimatedProps(() => ({ strokeDashoffset: 28 * (1 - cue.value) }));
+  const forkStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${-10 * (1 - cue.value)}deg` }] }));
+  const knifeStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${10 * (1 - cue.value)}deg` }] }));
+  const needleStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${-35 * (1 - cue.value)}deg` }] }));
+  const plateSpinStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${-45 * (1 - cue.value)}deg` }] }));
+  const chatPopStyle = useAnimatedStyle(() => ({ transform: [{ scale: 0.86 + 0.14 * cue.value }] }));
+  const headNodStyle = useAnimatedStyle(() => {
+    const nod = Math.sin(cue.value * Math.PI);
+    return { transform: [{ translateY: nod * 1.8 }, { rotate: `${nod * 5}deg` }] };
+  });
+
+  const activeColor = colors.tabBar.activeIcon;
+  const inactiveColor = colors.tabBar.inactiveIcon;
+
+  return (
+    <View style={{ width: size, height: size }}>
+      <Animated.View style={[StyleSheet.absoluteFill, outlineStyle]}>
+        <Svg
+          width={size}
+          height={size}
+          viewBox="0 0 24 24"
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Path d={ICON[name]} stroke={inactiveColor} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        </Svg>
+      </Animated.View>
+
+      <Animated.View style={[StyleSheet.absoluteFill, activeLayerStyle]}>
+        {name === 'home' ? (
+          <View style={StyleSheet.absoluteFill}>
+            <Animated.View style={[StyleSheet.absoluteFill, homeBodyStyle]}>
+              <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Path
+                  d="M4 10.5L12 3.8l8 6.7V20a1 1 0 0 1-1 1h-4.5v-5.5a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1V21H5a1 1 0 0 1-1-1z"
+                  fill={activeColor}
+                  stroke={activeColor}
+                  strokeWidth={1.3}
+                  strokeLinejoin="round"
+                />
+              </Svg>
+            </Animated.View>
+            <Svg width={size} height={size} viewBox="0 0 24 24" style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <AnimatedPath
+                d="M2.5 10.8L12 3l9.5 7.8"
+                stroke={activeColor}
+                strokeWidth={2.2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+                strokeDasharray={28}
+                animatedProps={homeRoofProps}
+              />
+            </Svg>
+          </View>
+        ) : name === 'utensils' ? (
+          <View style={StyleSheet.absoluteFill}>
+            <Animated.View style={[StyleSheet.absoluteFill, forkStyle]}>
+              <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Path
+                  d="M6 3v6.5a2.8 2.8 0 0 0 5.6 0V3M8.8 3v18"
+                  stroke={activeColor}
+                  strokeWidth={2.15}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  fill="none"
+                />
+              </Svg>
+            </Animated.View>
+            <Animated.View style={[StyleSheet.absoluteFill, knifeStyle]}>
+              <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Path
+                  d="M18 3a3.2 3.2 0 0 0-3.2 3.2V12H18z"
+                  fill={activeColor}
+                  stroke={activeColor}
+                  strokeWidth={1.2}
+                  strokeLinejoin="round"
+                />
+                <Path
+                  d="M18 3v18"
+                  stroke={activeColor}
+                  strokeWidth={2.15}
+                  strokeLinecap="round"
+                  fill="none"
+                />
+              </Svg>
+            </Animated.View>
+          </View>
+        ) : name === 'scale' ? (
+          <View style={StyleSheet.absoluteFill}>
+            <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Path
+                d="M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z M12 10.2a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 1 0 0-6.6z"
+                fill={activeColor}
+                fillRule="evenodd"
+              />
+            </Svg>
+            <Animated.View style={[StyleSheet.absoluteFill, needleStyle]}>
+              <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Path
+                  d="M12 13.5V10.6"
+                  stroke={activeColor}
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  fill="none"
+                />
+              </Svg>
+            </Animated.View>
+          </View>
+        ) : name === 'plate' ? (
+          <Animated.View style={[StyleSheet.absoluteFill, plateSpinStyle]}>
+            <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Path
+                d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 1 0 0-9.6z"
+                fill={activeColor}
+                fillRule="evenodd"
+              />
+              <Circle cx={12} cy={12} r={1.4} fill={activeColor} />
+              <Path
+                d="M15.6 6.6a6.5 6.5 0 0 1 1.9 4.4"
+                stroke={colors.background}
+                strokeWidth={1.4}
+                strokeLinecap="round"
+                fill="none"
+              />
+            </Svg>
+          </Animated.View>
+        ) : name === 'chat' ? (
+          <Animated.View style={[StyleSheet.absoluteFill, chatPopStyle]}>
+            <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Path
+                d="M4 5h16v11H10l-4 4v-4H4z"
+                fill={activeColor}
+                stroke={activeColor}
+                strokeWidth={1.5}
+                strokeLinejoin="round"
+              />
+            </Svg>
+          </Animated.View>
+        ) : name === 'user' ? (
+          <View style={StyleSheet.absoluteFill}>
+            <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Path
+                d="M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2z"
+                fill={activeColor}
+                stroke={activeColor}
+                strokeWidth={1.2}
+                strokeLinejoin="round"
+              />
+            </Svg>
+            <Animated.View style={[StyleSheet.absoluteFill, headNodStyle]}>
+              <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Circle cx={12} cy={7} r={4} fill={activeColor} />
+              </Svg>
+            </Animated.View>
+          </View>
+        ) : (
+          <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Path d={ICON[name]} stroke={activeColor} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          </Svg>
+        )}
+      </Animated.View>
+    </View>
+  );
+};
+
 const TabItem = ({ tab, index, isActive, onPress, onPressIn, onLongPress, onPressOut }) => {
-  const { colors, isDark } = useTheme();
-  const fg = isActive ? (isDark ? colors.primary : colors.accentText) : colors.textSecondary;
+  const reduced = useMotionReduced();
+  const pressScale = useSharedValue(1);
+  const pressStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pressScale.value }],
+  }));
+
   return (
     <Pressable
       onPress={() => onPress?.(tab.key)}
-      onPressIn={() => onPressIn?.(index)}
+      onPressIn={() => {
+        if (!reduced) {
+          pressScale.value = withTiming(motion.pressScale, { duration: motion.tabPress, easing: Easing.out(Easing.cubic) });
+        }
+        onPressIn?.(index);
+      }}
       onLongPress={() => onLongPress?.(index)}
-      onPressOut={onPressOut}
+      onPressOut={() => {
+        pressScale.value = reduced ? 1 : withTiming(1, { duration: motion.tabPress, easing: Easing.out(Easing.cubic) });
+        onPressOut?.();
+      }}
       delayLongPress={160}
       accessibilityRole="tab"
       accessibilityLabel={tab.label}
       accessibilityState={{ selected: isActive }}
       style={s.tabItem}
     >
-      <View style={s.tabPill}>
-        <Icon name={tab.icon} color={fg} size={21} />
-        <Text style={[type.caption, { color: fg, fontWeight: isActive ? '700' : '500', fontSize: 11 }]} numberOfLines={1}>
-          {tab.label}
-        </Text>
-      </View>
+      <Animated.View style={pressStyle}>
+        <AnimatedTabIcon name={tab.icon} isActive={isActive} size={22} />
+      </Animated.View>
     </Pressable>
   );
 };
 
-// Floating frosted-glass 5-item bottom navigation bar with hold-and-drag-and-drop sliding pill.
-export const TabBar = ({ tabs = DEFAULT_TABS, active, onSelect, bottom = 0, onLayout, blurTarget }) => {
+// Fixed flush 5-item bottom navigation bar with icon-only tabs, soft sliding active pill, and hold-and-drag-to-switch.
+export const TabBar = ({ tabs = DEFAULT_TABS, active, onSelect, bottom = 0, onLayout }) => {
   const { colors } = useTheme();
   const reduced = useMotionReduced();
   const [innerWidth, setInnerWidth] = useState(0);
@@ -656,13 +912,6 @@ export const TabBar = ({ tabs = DEFAULT_TABS, active, onSelect, bottom = 0, onLa
   const tx = useSharedValue(0);
   const pillW = useSharedValue(0);
   const dragScale = useSharedValue(1);
-  const hidden = useTabBarHidden();
-  const hideY = useSharedValue(0);
-  useEffect(() => {
-    const to = hidden ? 140 : 0;   // past the bottom edge, safe area included
-    hideY.value = reduced ? to : withTiming(to, TAB_BAR_SLIDE);
-  }, [hidden, reduced, hideY]);
-  const hideStyle = useAnimatedStyle(() => ({ transform: [{ translateY: hideY.value }] }));
 
   const isDraggingRef = useRef(false);
   const isPanActiveRef = useRef(false);
@@ -821,58 +1070,41 @@ export const TabBar = ({ tabs = DEFAULT_TABS, active, onSelect, bottom = 0, onLa
   const highlightIdx = dragHoverIdx != null ? dragHoverIdx : activeIdx;
 
   return (
-    <Animated.View
-      pointerEvents={hidden ? 'none' : 'box-none'}
-      accessibilityElementsHidden={hidden}
-      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+    <View
       onLayout={onLayout}
       style={[
-        s.tabFloatWrap,
-        { bottom: Math.max(bottom, space.md) + 4 },
-        hideStyle,
+        s.tabFixedWrap,
+        {
+          backgroundColor: colors.background,
+          paddingBottom: Math.max(bottom, space.sm),
+        },
       ]}
     >
-      <GlassSurface
-        borderRadius={34}
-        variant="chrome"
-        blurTarget={blurTarget}
-        contentStyle={s.tabBarInner}
+      <View
+        {...panResponder.panHandlers}
+        style={s.tabRow}
+        onLayout={(e) => {
+          const w = e.nativeEvent.layout.width - space.md * 2;
+          if (w > 0 && Math.abs(w - innerWidth) > 1) setInnerWidth(w);
+        }}
       >
-        <View
-          {...panResponder.panHandlers}
-          style={s.tabRow}
-          onLayout={(e) => {
-            const w = e.nativeEvent.layout.width - 12;
-            if (w > 0 && Math.abs(w - innerWidth) > 1) setInnerWidth(w);
-          }}
-        >
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              s.tabActiveSlide,
-              {
-                backgroundColor: colors.glow.activeTab,
-                borderColor: colors.glow.activeTabBorder,
-                boxShadow: colors.glass.activePillShadow,
-              },
-              indicatorStyle,
-            ]}
+        <Animated.View pointerEvents="none" style={[s.tabActiveSlide, indicatorStyle]}>
+          <View style={[s.tabActivePill, { backgroundColor: colors.tabBar.activePill }]} />
+        </Animated.View>
+        {tabs.map((tab, idx) => (
+          <TabItem
+            key={tab.key}
+            tab={tab}
+            index={idx}
+            isActive={idx === highlightIdx}
+            onPress={handlePressTab}
+            onPressIn={handlePressInTab}
+            onLongPress={handleLongPressTab}
+            onPressOut={handlePressOutTab}
           />
-          {tabs.map((tab, idx) => (
-            <TabItem
-              key={tab.key}
-              tab={tab}
-              index={idx}
-              isActive={idx === highlightIdx}
-              onPress={handlePressTab}
-              onPressIn={handlePressInTab}
-              onLongPress={handleLongPressTab}
-              onPressOut={handlePressOutTab}
-            />
-          ))}
-        </View>
-      </GlassSurface>
-    </Animated.View>
+        ))}
+      </View>
+    </View>
   );
 };
 
@@ -971,13 +1203,12 @@ const s = StyleSheet.create({
   dockRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingHorizontal: space.sm, paddingVertical: space.sm },
   dockBtn: { minHeight: 56, minWidth: 84, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: radius.lg, paddingHorizontal: space.md },
   dockPrimary: { minWidth: 112 },
-  tabFloatWrap: {
+  tabFixedWrap: {
     position: 'absolute',
-    left: space.md,
-    right: space.md,
-  },
-  tabBarInner: {
-    minHeight: TAB_BAR_HEIGHT,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingTop: space.sm,
   },
   ambientWrap: {
     position: 'absolute',
@@ -990,33 +1221,25 @@ const s = StyleSheet.create({
     position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 6,
-    paddingVertical: 6,
+    paddingHorizontal: space.md,
   },
   tabActiveSlide: {
     position: 'absolute',
-    left: 6,
-    top: 6,
-    bottom: 6,
-    borderRadius: 28,
+    left: space.md,
+    top: 2,
+    bottom: 2,
+    paddingHorizontal: 4,
+  },
+  tabActivePill: {
+    flex: 1,
+    borderRadius: radius.pill,
     borderCurve: 'continuous',
-    borderWidth: 1,
   },
   tabItem: {
     flex: 1,
-    minHeight: 58,
+    minHeight: MIN_TOUCH,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  tabPill: {
-    alignSelf: 'stretch',
-    minHeight: 58,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    paddingHorizontal: 4,
-    paddingVertical: 4,
   },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, alignSelf: 'flex-start' },
   dot: { width: 7, height: 7, borderRadius: 4 },

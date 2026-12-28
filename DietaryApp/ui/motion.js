@@ -10,7 +10,6 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
   withDelay,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Path, RadialGradient, Stop } from 'react-native-svg';
@@ -95,13 +94,13 @@ export const SpringPress = ({
         onPressIn={(e) => {
           if (!disabled) {
             setPressed(true);
-            if (!reduced) scale.value = withSpring(scaleTo, motion.spring);
+            if (!reduced) scale.value = withTiming(scaleTo, { duration: motion.pressIn, easing: Easing.out(Easing.cubic) });
           }
           onPressIn?.(e);
         }}
         onPressOut={(e) => {
           setPressed(false);
-          if (!reduced) scale.value = withSpring(1, motion.spring);
+          if (!reduced) scale.value = withTiming(1, { duration: motion.pressOut, easing: Easing.out(Easing.cubic) });
           onPressOut?.(e);
         }}
         style={[!disabled && pressed && (pressedStyle ?? { opacity: 0.9 })]}
@@ -208,7 +207,9 @@ export const SegmentedControl = ({ options = [], value, onChange, style }) => {
   const reduced = useMotionReduced();
   const [innerWidth, setInnerWidth] = useState(0);
   const count = Math.max(options.length, 1);
-  const activeIdx = Math.max(0, options.findIndex((o) => o.key === value));
+  const rawIdx = options.findIndex((o) => o.key === value);
+  const hasMatch = rawIdx >= 0;
+  const activeIdx = hasMatch ? rawIdx : 0;
   const segWidth = innerWidth / count;
   const tx = useSharedValue(0);
   const segW = useSharedValue(0);
@@ -228,7 +229,7 @@ export const SegmentedControl = ({ options = [], value, onChange, style }) => {
   const indicatorStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: tx.value }],
     width: segW.value,
-    opacity: segW.value > 0 ? 1 : 0,
+    opacity: segW.value > 0 && hasMatch ? 1 : 0,
   }));
 
   return (
@@ -291,6 +292,8 @@ export const AnimatedRing = ({
   size = 148,
   stroke = 14,
   glow = true,
+  glowTint,
+  glowStrength = 1,
   children,
 }) => {
   const { colors, isDark } = useTheme();
@@ -300,8 +303,8 @@ export const AnimatedRing = ({
   const clamped = Math.max(0, Math.min(1, Number.isFinite(fraction) ? fraction : 0));
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
-  const strokeColor = over ? colors.status.warning : (tint ?? colors.primary);
-  const glowColor = over ? colors.status.warning : colors.glow.ringCore;
+  const strokeColor = tint ?? (over ? colors.status.warning : colors.primary);
+  const glowColor = glowTint ?? (over ? colors.status.warning : colors.glow.ringCore);
   const progress = useSharedValue(reduced ? clamped : 0);
 
   useEffect(() => {
@@ -314,6 +317,10 @@ export const AnimatedRing = ({
     strokeDashoffset: c * (1 - progress.value),
   }));
 
+  // With glowTint (Dashboard) the halo sits only outside the ring, so the number is not on a coloured disc.
+  const haloStops = glowTint
+    ? [['70%', 0], ['86%', 0.28 * glowStrength], ['100%', 0]]
+    : [['48%', 0.34], ['72%', 0.16], ['100%', 0]];
   const haloSize = size + 38;
   const haloPad = 19;
 
@@ -328,9 +335,10 @@ export const AnimatedRing = ({
         >
           <Defs>
             <RadialGradient id={gradId} cx="50%" cy="50%" r="50%">
-              <Stop offset="48%" stopColor={glowColor} stopOpacity="0.34" />
-              <Stop offset="72%" stopColor={glowColor} stopOpacity="0.16" />
-              <Stop offset="100%" stopColor={glowColor} stopOpacity="0" />
+              {/* Plain Stop elements only (no fragment): react-native-svg clones each child and a Fragment triggers a warning toast. */}
+              {haloStops.map(([offset, opacity]) => (
+                <Stop key={offset} offset={offset} stopColor={glowColor} stopOpacity={String(opacity)} />
+              ))}
             </RadialGradient>
           </Defs>
           <Circle cx={haloSize / 2} cy={haloSize / 2} r={haloSize / 2} fill={`url(#${gradId})`} />
@@ -434,7 +442,7 @@ const s = StyleSheet.create({
   },
   segBtn: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: space.sm,

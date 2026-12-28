@@ -6,12 +6,15 @@ import { MICRO_FIELDS, mealMicroSummary } from '../domain/micronutrients';
 import { formatPlateDiameter } from '../domain/plates';
 import { plateInfo } from '../domain/screenViews';
 import { PlateAreaPie } from './Charts';
-import { Button, Card, FadeInUp, Icon, ProgressBar, Screen, SheetHeader, Tag } from './components';
+import { Button, FadeInUp, fmt, Icon, ProgressBar, Screen, SheetHeader, Tag } from './components';
 import { useTheme } from './theme';
 
-const fmt = (v) => (v == null ? '—' : v);
 const cap = (c) => c[0].toUpperCase() + c.slice(1);
-const when = (ms) => (ms == null ? 'Undated' : new Date(ms).toLocaleString());
+const when = (ms) => {
+  if (ms == null) return 'Undated';
+  const d = new Date(ms);
+  return `${d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })} ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`;
+};
 
 const confirm = (title, message, onYes) => {
   if (Platform.OS === 'web') {
@@ -21,12 +24,9 @@ const confirm = (title, message, onYes) => {
   Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: onYes }]);
 };
 
-export const syncLabel = (meal, { pending, conflict }) => {
-  if (meal.source.kind === 'sample') return 'Sample demo data · on this device only, never synced';
+export const syncLabel = (_meal, { conflict } = {}) => {
   if (conflict) return 'Sync conflict · choose which version to keep below';
-  if (meal.ownerStatus === 'pending') return 'Saved on this device';
-  if (pending) return 'Saved on this device · waiting to back up';
-  return 'Backed up';
+  return null;
 };
 
 const Version = ({ title, m }) => {
@@ -34,7 +34,7 @@ const Version = ({ title, m }) => {
   let t = {};
   try { t = mealTotals(m.items); } catch { /* cloud copy is untrusted */ }
   return (
-    <View style={[s.version, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, padding: space.sm }]}>
+    <View style={[s.version, { backgroundColor: 'transparent', borderColor: colors.liquid.border, borderRadius: radius.md, padding: space.sm }]}>
       <Text style={[type.caption, { color: colors.text, fontWeight: '700', marginBottom: space.xs }]}>{title}</Text>
       {m.deletedAt != null && <Text style={[type.caption, { color: colors.status.error, fontWeight: '700' }]}>Deleted</Text>}
       <Text style={[type.caption, { color: colors.textSecondary }]}>{cap(String(m.category || 'unknown'))} · {when(m.loggedAt)}</Text>
@@ -55,15 +55,15 @@ export default function MealDetails({ repo, meal, conflict, pending, onEdit, onO
   const [busy, setBusy] = useState(false);
   const sample = meal.source.kind === 'sample';
   const micro = mealMicroSummary(meal.items);
-  const fiberTotal = micro.nutrients?.fiber_g?.total ?? null;
-  const macroSum = (meal.totals.protein ?? 0) + (meal.totals.carbs ?? 0) + (meal.totals.fat ?? 0) + (fiberTotal ?? 0);
+  const macroSum = (meal.totals.protein ?? 0) + (meal.totals.carbs ?? 0) + (meal.totals.fat ?? 0);
   const macroBars = [
     ['Protein', meal.totals.protein, nutrition.protein],
     ['Carbs', meal.totals.carbs, nutrition.carbs],
     ['Fat', meal.totals.fat, nutrition.fat],
-    ['Fiber', fiberTotal, nutrition.fiber],
   ];
   const plate = plateInfo(meal);
+  const syncText = syncLabel(meal, { pending, conflict });
+  const boxStyle = [s.outlineBox, { borderColor: colors.liquid.border, borderRadius: radius.lg, padding: space.lg }];
 
   const run = async (fn) => {
     setBusy(true);
@@ -88,14 +88,14 @@ export default function MealDetails({ repo, meal, conflict, pending, onEdit, onO
   );
 
   return (
-    <Screen padded={false}>
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
+    <Screen padded={false} edges={['top', 'bottom', 'left', 'right']}>
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: space.xl, gap: space.md }}>
         <SheetHeader title={cap(meal.category)} onClose={onClose} />
         {sample && <Tag label="Sample" tone="warn" />}
 
         <View style={{ gap: space.xs }}>
           <Text style={[type.footnote, { color: colors.textSecondary }]}>
-            {meal.loggedAt == null ? 'Undated meal' : `Eaten at ${when(meal.loggedAt)}`}
+            {meal.loggedAt == null ? 'Undated meal' : when(meal.loggedAt)}
           </Text>
           <Text style={[type.footnote, { color: colors.textSecondary }]}>
             {meal.source.kind === 'camera' ? 'From a camera scan (original scan kept unchanged)' : sample ? 'Sample demo data' : 'Entered manually'}
@@ -107,16 +107,18 @@ export default function MealDetails({ repo, meal, conflict, pending, onEdit, onO
                 : plate.text}
             </Text>
           )}
-          <View style={[s.syncRow, { gap: space.xs, marginTop: space.xs }]}>
-            {conflict && <Icon name="alert" color={colors.status.warning} size={16} />}
-            <Text style={[type.footnote, { color: conflict ? colors.status.warning : colors.status.success, fontWeight: '600', flex: 1 }]}>
-              {syncLabel(meal, { pending, conflict })}
-            </Text>
-          </View>
+          {syncText && (
+            <View style={[s.syncRow, { gap: space.xs, marginTop: space.xs }]}>
+              <Icon name="alert" color={colors.status.warning} size={16} />
+              <Text style={[type.footnote, { color: colors.status.warning, fontWeight: '600', flex: 1 }]}>
+                {syncText}
+              </Text>
+            </View>
+          )}
         </View>
 
         <FadeInUp index={0}>
-          <Card variant="hero">
+          <View style={boxStyle}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
               <View style={{ alignItems: 'center', minWidth: 88, gap: 4 }}>
                 <Icon name="flame" color={colors.primary} size={22} />
@@ -142,11 +144,11 @@ export default function MealDetails({ repo, meal, conflict, pending, onEdit, onO
                 — = unknown (not counted as zero)
               </Text>
             )}
-          </Card>
+          </View>
         </FadeInUp>
 
         <FadeInUp index={1}>
-          <Card>
+          <View style={boxStyle}>
             <View style={{ gap: space.sm }}>
               <Text style={[type.headline, { color: colors.text }]}>Foods</Text>
               {meal.items.map((it) => {
@@ -154,44 +156,44 @@ export default function MealDetails({ repo, meal, conflict, pending, onEdit, onO
                 return (
                   <View key={it.id} style={[s.itemRow, { paddingVertical: space.xs }]}>
                     <Text style={[type.body, { color: colors.text, fontWeight: '600', fontVariant: ['tabular-nums'] }]}>
-                      {it.name} · {it.grams} g
+                      {it.name} · {fmt(it.grams)} g
                     </Text>
                     <Text style={[type.caption, { color: colors.textSecondary, fontVariant: ['tabular-nums'], marginTop: 2 }]}>
-                      {fmt(n.calories)} kcal · P {fmt(n.protein)} · C {fmt(n.carbs)} · F {fmt(n.fat)}
+                      {fmt(n.calories)} kcal · P {fmt(n.protein)} g · C {fmt(n.carbs)} g · F {fmt(n.fat)} g
                     </Text>
                   </View>
                 );
               })}
             </View>
-          </Card>
+          </View>
         </FadeInUp>
 
         {meal.originalScan?.area && (
           <FadeInUp index={2}>
-            <Card>
+            <View style={boxStyle}>
               <PlateAreaPie area={meal.originalScan.area} />
-            </Card>
+            </View>
           </FadeInUp>
         )}
 
         {onOpenMicronutrients && (
           <FadeInUp index={3}>
-            <Card>
+            <View style={boxStyle}>
               <View style={{ gap: space.sm }}>
                 <Text style={[type.headline, { color: colors.text }]}>Vitamins & minerals</Text>
                 <Text style={[type.footnote, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
                   {micro.completeCount > 0
-                    ? `${micro.completeCount} of ${MICRO_FIELDS.length} nutrients complete across ${micro.totalFoods} ${micro.totalFoods === 1 ? 'food' : 'foods'}.`
+                    ? `${micro.completeCount} of ${MICRO_FIELDS.length} nutrients recorded across ${micro.totalFoods} ${micro.totalFoods === 1 ? 'food' : 'foods'}.`
                     : 'No vitamin or mineral data recorded for this meal.'}
                 </Text>
                 <Button variant="secondary" label="View vitamins & minerals" onPress={onOpenMicronutrients} />
               </View>
-            </Card>
+            </View>
           </FadeInUp>
         )}
 
         {conflict && (
-          <Card>
+          <View style={boxStyle}>
             <View style={{ gap: space.sm }}>
               <Text style={[type.headline, { color: colors.status.warning }]}>This meal was changed on another device</Text>
               <View style={{ flexDirection: 'row', gap: space.sm }}>
@@ -199,7 +201,7 @@ export default function MealDetails({ repo, meal, conflict, pending, onEdit, onO
                 {conflict.remote ? (
                   <Version title="Cloud" m={conflict.remote} />
                 ) : (
-                  <View style={[s.version, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, padding: space.sm }]}>
+                  <View style={[s.version, { backgroundColor: 'transparent', borderColor: colors.liquid.border, borderRadius: radius.md, padding: space.sm }]}>
                     <Text style={[type.caption, { color: colors.textSecondary }]}>Cloud copy missing</Text>
                   </View>
                 )}
@@ -212,7 +214,7 @@ export default function MealDetails({ repo, meal, conflict, pending, onEdit, onO
                 Keeping this device's version is re-checked against the cloud; if it changed again you will be asked again.
               </Text>
             </View>
-          </Card>
+          </View>
         )}
 
         {error && <Text style={[type.footnote, { color: colors.status.error }]} accessibilityRole="alert">{error}</Text>}
@@ -221,15 +223,18 @@ export default function MealDetails({ repo, meal, conflict, pending, onEdit, onO
           <Button label="Edit" icon="edit" disabled={busy} onPress={onEdit} style={{ flex: 1 }} />
           <Button variant="danger" label="Delete" icon="trash" disabled={busy} onPress={remove} style={{ flex: 1 }} />
         </View>
-
-        <Button variant="secondary" label="Done" onPress={onClose} style={{ marginBottom: space.lg }} />
       </ScrollView>
     </Screen>
   );
 }
 
 const s = StyleSheet.create({
+  outlineBox: {
+    backgroundColor: 'transparent',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderCurve: 'continuous',
+  },
   syncRow: { flexDirection: 'row', alignItems: 'center' },
   itemRow: {},
-  version: { flex: 1, borderWidth: 1 },
+  version: { flex: 1, borderWidth: StyleSheet.hairlineWidth },
 });

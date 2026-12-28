@@ -1,16 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
-  KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View,
+  Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View,
 } from 'react-native';
 import { DuplicateScanError, MealNotFoundError, RevisionConflictError } from '../data/mealRepository';
 import { emptyItem, FORM_CATEGORIES, parseDraft, toDraft } from '../domain/mealForm';
 import { formatPlateDiameter, needsPlateChoice, platePickerOptions } from '../domain/plates';
-import { applyCandidate, applyPlateChoice, scanSnapshot, scanToDraft } from '../domain/scan';
+import { applyCandidate, applyPlateChoice, assessScanFood, candidateConfidenceForItem, scanSnapshot, scanToDraft } from '../domain/scan';
 import { PlateAreaPie } from './Charts';
-import { Button, Card, Chip, Icon, Press, Screen, SheetHeader } from './components';
+import { Banner, Button, Card, Chip, Icon, Press, Screen, SheetHeader, Tag, cap, fmt } from './components';
 import { MIN_TOUCH, useTheme } from './theme';
 
-const fmt = (v) => (v == null ? '—' : v);
 const NUTRIENT_FIELDS = [['calories', 'kcal'], ['protein', 'Protein g'], ['carbs', 'Carbs g'], ['fat', 'Fat g']];
 
 // Create (meal = null) or edit a canonical meal. Mount with a `key` per meal so the draft resets.
@@ -25,6 +24,14 @@ export default function MealForm({ repo, meal, onClose, scan = null, scanClient 
   const [showErrors, setShowErrors] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  const [androidKbH, setAndroidKbH] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    const s1 = Keyboard.addListener('keyboardDidShow', (e) => setAndroidKbH(e?.endCoordinates?.height ?? 0));
+    const s2 = Keyboard.addListener('keyboardDidHide', () => setAndroidKbH(0));
+    return () => { s1.remove(); s2.remove(); };
+  }, []);
 
   useEffect(() => {
     if (!scan || !scanClient) return;
@@ -34,6 +41,12 @@ export default function MealForm({ repo, meal, onClose, scan = null, scanClient 
   }, [scan, scanClient]);
 
   const parsed = parseDraft(draft, meal);
+  const unresolvedCount = activeScan
+    ? draft.items.filter((it) => {
+      const scanFood = activeScan.foods?.find((f) => f.region_id === it.regionId);
+      return scanFood && assessScanFood(scanFood).needsChoice && !it.resolved;
+    }).length
+    : 0;
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const setItem = (i, patch) => setDraft((d) => ({ ...d, items: d.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) }));
 
@@ -90,17 +103,24 @@ export default function MealForm({ repo, meal, onClose, scan = null, scanClient 
   };
 
   return (
-    <Screen padded={false}>
+    <Screen padded={false} edges={['top', 'bottom', 'left', 'right']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: space.lg + androidKbH, gap: space.md }} keyboardShouldPersistTaps="handled">
           <SheetHeader title={meal ? 'Edit meal' : activeScan ? 'Review scanned meal' : 'New meal'} closeLabel="Cancel" onClose={onClose} />
 
           {activeScan && (
             <Text style={[type.footnote, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
               {activeScan.status === 'error'
-                ? `The scan failed (${activeScan.error?.message ?? 'unknown error'}). You can still enter the meal by hand; the scale read ${activeScan.measured_total_grams} g.`
-                : `Scale: ${activeScan.measured_total_grams} g${activeScan.tare_g ? ` (${activeScan.net_grams} g after the ${activeScan.tare_g} g plate)` : ''}. Check the food${activeScan.foods.length > 1 ? ' and enter the grams of each food' : ''}, then save.`}
+                ? `The scan failed (${activeScan.error?.message ?? 'unknown error'}). You can still enter the meal by hand; the scale read ${fmt(activeScan.measured_total_grams)} g.`
+                : `Scale: ${fmt(activeScan.measured_total_grams)} g${activeScan.tare_g ? ` (${fmt(activeScan.net_grams)} g after the ${fmt(activeScan.tare_g)} g plate)` : ''}. Check the food${activeScan.foods.length > 1 ? ' and enter the grams of each food' : ''}, then save.`}
             </Text>
+          )}
+          {unresolvedCount > 0 && (
+            <Banner
+              tone="warn"
+              title={`${unresolvedCount} ${unresolvedCount === 1 ? 'food needs' : 'foods need'} a quick choice`}
+              body="Two detections look close or low-confidence. Tap the right food below before saving."
+            />
           )}
           {activeScan && activeScan.status !== 'error' && activeScan.plate && (
             <Card>
@@ -233,35 +253,100 @@ export default function MealForm({ repo, meal, onClose, scan = null, scanClient 
             <Text style={[type.headline, { color: colors.text }]}>
               Foods <Text style={[type.footnote, { color: colors.textSecondary }]}>(nutrients per 100 g; leave blank if unknown)</Text>
             </Text>
-            {draft.items.map((it, i) => (
-              <Card key={i}>
-                <View style={{ gap: space.sm }}>
-                  <View style={[s.row, { gap: space.sm }]}>
-                    <TextInput style={[inputStyle, { flex: 2 }]} value={it.name} onChangeText={(v) => setItem(i, { name: v })} placeholder="Food name" placeholderTextColor={colors.textMuted} accessibilityLabel={`Food ${i + 1} name`} />
-                    <TextInput style={[inputStyle, { flex: 1 }]} value={it.grams} onChangeText={(v) => setItem(i, { grams: v })} placeholder="grams" placeholderTextColor={colors.textMuted} keyboardType="decimal-pad" accessibilityLabel={`Food ${i + 1} grams`} />
+            {draft.items.map((it, i) => {
+              const scanFood = activeScan?.foods?.find((f) => f.region_id === it.regionId);
+              const assessment = scanFood ? assessScanFood(scanFood) : null;
+              const matched = scanFood ? candidateConfidenceForItem(scanFood, it.name) : null;
+              const needsChoice = Boolean(assessment?.needsChoice && !it.resolved);
+
+              return (
+                <Card key={i}>
+                  <View style={{ gap: space.sm }}>
+                    {scanFood && (
+                      <View style={s.foodMetaRow}>
+                        <Text style={[type.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+                          Food {i + 1}
+                        </Text>
+                        {needsChoice ? (
+                          <Tag
+                            tone="warn"
+                            label={assessment.status === 'conflict' ? 'Pick the right food' : 'Low confidence'}
+                          />
+                        ) : matched ? (
+                          <Tag
+                            tone={matched.confidencePct >= 80 ? 'ok' : 'neutral'}
+                            label={`${matched.confidencePct}% match`}
+                          />
+                        ) : (
+                          <Tag tone="neutral" label="Custom name" />
+                        )}
+                      </View>
+                    )}
+
+                    <View style={[s.row, { gap: space.sm }]}>
+                      <TextInput
+                        style={[inputStyle, { flex: 2 }]}
+                        value={it.name}
+                        onChangeText={(v) => setItem(i, { name: v, resolved: true })}
+                        placeholder="Food name"
+                        placeholderTextColor={colors.textMuted}
+                        accessibilityLabel={`Food ${i + 1} name`}
+                      />
+                      <TextInput
+                        style={[inputStyle, { flex: 1 }]}
+                        value={it.grams}
+                        onChangeText={(v) => setItem(i, { grams: v })}
+                        placeholder="grams"
+                        placeholderTextColor={colors.textMuted}
+                        keyboardType="decimal-pad"
+                        accessibilityLabel={`Food ${i + 1} grams`}
+                      />
+                    </View>
+
+                    {needsChoice && (
+                      <Text style={[type.caption, { color: colors.tone.warn.fg, fontWeight: '600' }]}>
+                        {assessment.status === 'conflict' && assessment.yolo && assessment.mobilenet
+                          ? `Two foods look close: ${cap(assessment.yolo.label)} (${Math.round(assessment.yolo.confidence * 100)}%) or ${cap(assessment.mobilenet.label)} (${Math.round(assessment.mobilenet.confidence * 100)}%). Tap one:`
+                          : 'Not sure about this food — tap a suggestion or type the name above.'}
+                      </Text>
+                    )}
+
+                    {assessment && assessment.choices.length > 0 && (
+                      <View style={[s.chipsWrap, { gap: space.sm }]}>
+                        {assessment.choices.map((c) => {
+                          const isSelected = Boolean(
+                            matched?.candidate
+                            && c.label === matched.candidate.label
+                            && c.taxonomy === matched.candidate.taxonomy
+                            && !needsChoice
+                          );
+                          return (
+                            <Chip
+                              key={c.key}
+                              selected={isSelected}
+                              label={`${cap(c.label)} · ${c.confidencePct}%`}
+                              onPress={() => setItem(i, applyCandidate(it, c.candidate))}
+                            />
+                          );
+                        })}
+                      </View>
+                    )}
+
+                    <View style={[s.row, { gap: space.sm }]}>
+                      {NUTRIENT_FIELDS.map(([k, ph]) => (
+                        <TextInput key={k} style={[inputStyle, { flex: 1 }]} value={it[k]} onChangeText={(v) => setItem(i, { [k]: v })} placeholder={ph} placeholderTextColor={colors.textMuted} keyboardType="decimal-pad" accessibilityLabel={`Food ${i + 1} ${k} per 100 grams`} />
+                      ))}
+                    </View>
+                    {draft.items.length > 1 && (
+                      <Press onPress={() => set({ items: draft.items.filter((_, j) => j !== i) })} accessibilityRole="button" hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }} style={[s.removeRow, { gap: space.xs }]}>
+                        <Icon name="trash" color={colors.status.error} size={16} />
+                        <Text style={[type.footnote, { color: colors.status.error, fontWeight: '600' }]}>Remove food</Text>
+                      </Press>
+                    )}
                   </View>
-                  {activeScan?.foods.find((f) => f.region_id === it.regionId)?.candidates.map((c) => (
-                    <Chip
-                      key={`${c.taxonomy}:${c.label}`}
-                      selected={it.name === c.label}
-                      label={`${c.label} ${Math.round(c.confidence * 100)}%`}
-                      onPress={() => setItem(i, applyCandidate(it, c))}
-                    />
-                  ))}
-                  <View style={[s.row, { gap: space.sm }]}>
-                    {NUTRIENT_FIELDS.map(([k, ph]) => (
-                      <TextInput key={k} style={[inputStyle, { flex: 1 }]} value={it[k]} onChangeText={(v) => setItem(i, { [k]: v })} placeholder={ph} placeholderTextColor={colors.textMuted} keyboardType="decimal-pad" accessibilityLabel={`Food ${i + 1} ${k} per 100 grams`} />
-                    ))}
-                  </View>
-                  {draft.items.length > 1 && (
-                    <Press onPress={() => set({ items: draft.items.filter((_, j) => j !== i) })} accessibilityRole="button" hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }} style={[s.removeRow, { gap: space.xs }]}>
-                      <Icon name="trash" color={colors.status.error} size={16} />
-                      <Text style={[type.footnote, { color: colors.status.error, fontWeight: '600' }]}>Remove food</Text>
-                    </Press>
-                  )}
-                </View>
-              </Card>
-            ))}
+                </Card>
+              );
+            })}
             <Button variant="secondary" icon="plus" label="Add another food" onPress={() => set({ items: [...draft.items, emptyItem()] })} />
           </View>
 
@@ -288,6 +373,8 @@ export default function MealForm({ repo, meal, onClose, scan = null, scanClient 
 
 const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
+  foodMetaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  chipsWrap: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   input: { minHeight: MIN_TOUCH, borderWidth: 1, fontVariant: ['tabular-nums'] },
   smallBtn: { minHeight: MIN_TOUCH, justifyContent: 'center' },
   removeRow: { flexDirection: 'row', alignItems: 'center', minHeight: MIN_TOUCH, alignSelf: 'flex-start' },

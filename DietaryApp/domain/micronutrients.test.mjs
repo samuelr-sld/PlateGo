@@ -60,7 +60,7 @@ test('scaling: micros scale by per100g * grams / 100 and round to 1 dp; zero sta
   assert.ok(validateMeal(badMeal).length > 0);
 });
 
-test('unknown propagation across foods in one meal: any missing food yields null + incomplete count', () => {
+test('sums foods that have known values across a meal; unknown only when no food has data', () => {
   const p1 = fullPer100g(1); // 100g -> fiber 2.5, vit_c 12
   const p2 = fullPer100g(2); // 50g  -> fiber 2.5, vit_c 12
   const complete = mealMicroSummary([makeItem('1', 100, p1), makeItem('2', 50, p2)]);
@@ -73,24 +73,30 @@ test('unknown propagation across foods in one meal: any missing food yields null
   const manualFood = { calories: 200, protein: 2, carbs: 2, fat: 2 };
   const twoItems = mealMicroSummary([makeItem('1', 100, p1), makeItem('2', 100, partialFood)]);
   assert.equal(twoItems.totalFoods, 2);
-  assert.equal(twoItems.completeCount, 1); // fiber_g is known in both
+  assert.equal(twoItems.completeCount, 17);
   assert.equal(twoItems.nutrients.fiber_g.total, 5.5);
-  assert.equal(twoItems.nutrients.vit_c_mg.total, null);
+  assert.equal(twoItems.nutrients.vit_c_mg.total, 12);
+  assert.equal(twoItems.nutrients.vit_c_mg.knownFoods, 1);
   assert.equal(twoItems.nutrients.vit_c_mg.missingFoods, 1);
-  assert.equal(formatMicroValue(twoItems.nutrients.vit_c_mg, 'mg'), 'incomplete: 1 food missing');
+  assert.equal(formatMicroValue(twoItems.nutrients.vit_c_mg, 'mg'), '12 mg');
 
   const mixed = mealMicroSummary([makeItem('1', 100, p1), makeItem('2', 100, partialFood), makeItem('3', 100, manualFood)]);
   assert.equal(mixed.totalFoods, 3);
-  assert.equal(mixed.completeCount, 0);
-  assert.equal(mixed.nutrients.fiber_g.total, null);
+  assert.equal(mixed.completeCount, 17);
+  assert.equal(mixed.nutrients.fiber_g.total, 5.5);
   assert.equal(mixed.nutrients.fiber_g.missingFoods, 1);
-  assert.equal(mixed.nutrients.vit_c_mg.total, null);
+  assert.equal(mixed.nutrients.vit_c_mg.total, 12);
   assert.equal(mixed.nutrients.vit_c_mg.incomplete, true);
   assert.equal(mixed.nutrients.vit_c_mg.missingFoods, 2);
-  assert.equal(formatMicroValue(mixed.nutrients.vit_c_mg, 'mg'), 'incomplete: 2 foods missing');
+  assert.equal(formatMicroValue(mixed.nutrients.vit_c_mg, 'mg'), '12 mg');
+
+  const noneKnown = mealMicroSummary([makeItem('3', 100, manualFood)]);
+  assert.equal(noneKnown.completeCount, 0);
+  assert.equal(noneKnown.nutrients.vit_c_mg.total, null);
+  assert.equal(formatMicroValue(noneKnown.nutrients.vit_c_mg, 'mg'), '—');
 });
 
-test('page totals (summarizeMicronutrients): period filtering, averages per logged day, strict unknown propagation', () => {
+test('page totals (summarizeMicronutrients): period filtering, averages per logged day, sums known foods', () => {
   const meals = [
     makeMeal('d1', '2026-10-12', [makeItem('1', 100, fullPer100g(1))]),
     makeMeal('d2', '2026-10-13', [makeItem('2', 200, fullPer100g(1))]),
@@ -108,16 +114,17 @@ test('page totals (summarizeMicronutrients): period filtering, averages per logg
   assert.equal(week.nutrients.folate_ug.total, 75);
   assert.equal(week.nutrients.folate_ug.perLoggedDay, 37.5);
 
-  // Adding a manual food without micros turns every unknown field into incomplete across the period.
+  // Adding a manual food without micros still sums the foods that DO have data.
   const mixed = summarizeMicronutrients([
     ...meals,
     makeMeal('d3', '2026-10-14', [makeItem('6', 100, { calories: 250, protein: 5, carbs: 30, fat: 10 })]),
   ], { from: '2026-10-12', to: '2026-10-18' });
   assert.equal(mixed.foodCount, 3);
-  assert.equal(mixed.nutrients.iron_mg.total, null);
+  assert.equal(mixed.nutrients.iron_mg.total, 5.4);
+  assert.equal(mixed.nutrients.iron_mg.perLoggedDay, 1.8);
   assert.equal(mixed.nutrients.iron_mg.incomplete, true);
   assert.equal(mixed.nutrients.iron_mg.missingFoods, 1);
-  assert.equal(formatMicroValue(mixed.nutrients.iron_mg, 'mg'), 'incomplete: 1 food missing');
+  assert.equal(formatMicroValue(mixed.nutrients.iron_mg, 'mg'), '5.4 mg');
 
   const empty = summarizeMicronutrients(meals, { from: '2026-11-01', to: '2026-11-07' });
   assert.equal(empty.foodCount, 0);
@@ -224,7 +231,7 @@ test('SQLite v4 -> v5 migration adds meal_micros and leaves legacy meals unknown
   );
 
   const ver = await migrate(db);
-  assert.equal(ver, 5);
+  assert.equal(ver, MIGRATIONS.length);
   const tables = (await db.getAllAsync("SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => r.name);
   assert.ok(tables.includes('meal_micros'));
 

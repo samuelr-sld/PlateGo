@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { summarize } from './analytics.js';
-import { todayOverview, syncPill, scaleIndicator, mealTag } from './homeView.js';
+import { todayOverview, syncPill, scaleIndicator, mealTag, intakeTone } from './homeView.js';
 
 const meal = (id, totals, extra = {}) => ({
   id, dayKey: '2026-10-12', loggedAt: 1, deletedAt: null, category: 'lunch', totals,
@@ -49,6 +49,8 @@ test('syncPill never shows raw errors and prioritises conflicts', () => {
 test('scaleIndicator maps every link state and defaults to checking', () => {
   assert.equal(scaleIndicator('online').tone, 'ok');
   assert.equal(scaleIndicator('offline').tone, 'warn');
+  assert.match(scaleIndicator('offline').body, /Tailscale/);
+  assert.equal(scaleIndicator('shutting_down').tone, 'info');
   assert.equal(scaleIndicator('unpaired').title, 'Scale not set up');
   assert.equal(scaleIndicator(undefined).title, 'Looking for your scale…');
 });
@@ -58,4 +60,17 @@ test('mealTag separates estimates from corrected, manual and sample meals', () =
   assert.equal(mealTag(meal('a', {}, { source: { kind: 'camera' }, revision: { rev: 2 } })).label, 'Corrected');
   assert.equal(mealTag(meal('a', {}, { source: { kind: 'sample' } })).label, 'Sample');
   assert.equal(mealTag(meal('a', {})), null);
+});
+
+test('intakeTone: clear at 0, scales to full green at goal, then yellow -> orange -> red when over', () => {
+  assert.equal(intakeTone(0, 2000).strength, 0);
+  assert.equal(intakeTone(null, 2000).strength, 0);
+  assert.equal(intakeTone(1000, 2000).strength, 0.5);
+  assert.equal(intakeTone(2000, 2000).strength, 1);
+  assert.equal(intakeTone(2000, 2000).over, false);
+  assert.equal(intakeTone(2200, 2000).color, 'rgba(234,179,8,1)');
+  assert.equal(intakeTone(2500, 2000).color, 'rgba(249,115,22,1)');
+  assert.equal(intakeTone(9000, 2000).color, 'rgba(239,68,68,1)');
+  assert.equal(intakeTone(2100, 2000).over, true);
+  assert.equal(intakeTone(500, null).strength, 0.35);
 });

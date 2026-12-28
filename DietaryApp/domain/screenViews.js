@@ -1,11 +1,15 @@
 // Pure view-models for the redesigned screens (Dashboard, Meals, Meal details, Plates). No React, no I/O.
 // Numbers come from the existing calculators (meal totals, summarizeMicronutrients); nothing is recomputed differently,
 // and unknown stays null (shown as a dash or "incomplete"), never 0.
-import { CATEGORIES } from './meal.js';
+import { addDays, CATEGORIES } from './meal.js';
 import { MICRO_META, summarizeMicronutrients, formatMicroValue } from './micronutrients.js';
 
-// Header greeting from the local hour. No name: there is no profile yet (FR-01 is planned).
-export const greeting = (hour) => (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening');
+// Header greeting from the local hour and optional preferred name.
+export const greeting = (hour, name = null) => {
+  const base = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const clean = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
+  return clean ? `${base}, ${clean}` : base;
+};
 
 // Calorie ring text from todayOverview().calories. hasGoal=false -> the UI asks the user to set a goal instead.
 export const calorieBalance = (row) => {
@@ -51,6 +55,58 @@ export const mealSections = (meals) => CATEGORIES
     return { category: c, label: CATEGORY_LABELS[c], meals: ms, kcal: ms.length ? kcal : 0, empty: ms.length === 0 };
   })
   .filter((s) => s.category !== 'unknown' || !s.empty);
+
+const utcDay = (k, opts) => new Date(`${k}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts });
+
+export const formatDayHeading = (dayKey, today) => {
+  if (!dayKey) return 'Undated';
+  const includeYear = Boolean(today && dayKey.slice(0, 4) !== today.slice(0, 4));
+  const short = utcDay(dayKey, includeYear
+    ? { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }
+    : { weekday: 'short', month: 'short', day: 'numeric' });
+  if (today && dayKey === today) return `Today · ${short}`;
+  if (today && dayKey === addDays(today, -1)) return `Yesterday · ${short}`;
+  return short;
+};
+
+// Meals screen (28-day list): single O(N) grouping by local dayKey, descending from today.
+export const groupMealsByDay = (meals = [], today, days = 28) => {
+  if (!today) return [];
+  const byDay = new Map();
+  for (const m of meals) {
+    if (!m || m.deletedAt != null || !m.dayKey) continue;
+    let bucket = byDay.get(m.dayKey);
+    if (!bucket) {
+      bucket = [];
+      byDay.set(m.dayKey, bucket);
+    }
+    bucket.push(m);
+  }
+  const oldest = addDays(today, -(Math.max(1, days) - 1));
+  const keys = new Set();
+  for (let i = 0; i < days; i++) keys.add(addDays(today, -i));
+  for (const k of byDay.keys()) if (k < oldest || k > today) keys.add(k);
+
+  return [...keys]
+    .sort((a, b) => (a > b ? -1 : a < b ? 1 : 0))
+    .map((dayKey) => {
+      const list = (byDay.get(dayKey) ?? []).slice().sort((a, b) => (a.loggedAt ?? 0) - (b.loggedAt ?? 0));
+      const hasUnknownCalories = list.some((m) => (m.totals?.calories ?? m.totalCalories) == null);
+      const totalCalories = Math.round(list.reduce((sum, m) => sum + ((m.totals?.calories ?? m.totalCalories) ?? 0), 0) * 10) / 10;
+      return {
+        key: dayKey,
+        dayKey,
+        heading: formatDayHeading(dayKey, today),
+        isToday: dayKey === today,
+        isYesterday: dayKey === addDays(today, -1),
+        mealCount: list.length,
+        totalCalories: list.length ? totalCalories : 0,
+        hasUnknownCalories,
+        empty: list.length === 0,
+        data: list.length ? list : [{ id: `empty-${dayKey}`, __empty: true, dayKey }],
+      };
+    });
+};
 
 const PLATE_TEXT = {
   matched: 'Plate recognised: its weight was subtracted.',

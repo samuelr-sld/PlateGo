@@ -1,122 +1,92 @@
-# Load-Cell Integrated Food Tracker
+# PlateGo
 
-A work-in-progress dietary monitoring project that combines computer vision with weight sensing. The repository currently contains the computer-vision component: a YOLO11s instance-segmentation training pipeline for food items, built on the FoodSeg103 dataset.
+A food tracking system that combines computer vision with weight sensing. A camera and an ESP32 load cell capture a plate of food, a YOLO11s model separates the foods on it, and a mobile app keeps a diary of calories and nutrients.
 
-> **Status: in progress.** Only the segmentation model pipeline is implemented in this repository. Load-cell integration, weight estimation, nutrition processing and any backend or agent layer are not yet present. See [Current Status](#current-status).
+**Status:** in progress, about 70% complete.  
+**My role:** project lead, full-stack and ML engineer.
 
-## Overview
+<p>
+  <img src="docs/screenshots/app_onboarding.png" alt="PlateGo welcome screen" width="200">
+  <img src="docs/screenshots/app_dashboard.png" alt="Dashboard with calories, protein, carbs and fat" width="200">
+  <img src="docs/screenshots/app_meals.png" alt="Meal diary grouped by breakfast, lunch, dinner and snacks" width="200">
+  <img src="docs/screenshots/app_assistant.png" alt="Nutrition assistant with suggested questions" width="200">
+</p>
 
-Dietary tracking from a photograph is limited by the fact that an image shows what food is present but not how much of it there is. This project is intended to address that by pairing image-based food segmentation with a load cell (weight sensor), so that each detected food item can later be associated with a measured quantity.
+## What it does
 
-The vision side is the part implemented here. The pipeline converts the FoodSeg103 semantic-segmentation dataset into the polygon label format that Ultralytics YOLO expects, trains a YOLO11s-seg model on it, and provides scripts for inspecting labels and running prediction on a photograph. The sensing, estimation and nutrition stages are future work.
-
-## Key Features
-
-Implemented in this repository:
-
-- **Dataset conversion.** `convert_foodseg.py` downloads FoodSeg103 from Hugging Face and converts each per-pixel class mask into normalized polygon labels, using OpenCV contour extraction and discarding contours smaller than 50 px² of area.
-- **Class configuration.** `build_data_yaml.py` generates `data.yaml` from the FoodSeg103 category list in `category_id.txt` (103 food categories).
-- **Model training.** `train.py` fine-tunes the pretrained `yolo11s-seg.pt` checkpoint for instance segmentation with a documented configuration: 120 epochs with early stopping (patience 25), 640 px images, batch size 6, `retina_masks` enabled, class-loss weight 1.2, dropout 0.1, mosaic and mixup augmentation, and a small rotation range.
-- **Trained weights.** `weights/yolo11s_food_best.pt` is a trained checkpoint. Its stored metadata identifies a YOLO11s segmentation model with 104 class entries (the 103 FoodSeg103 categories plus a background entry in `data.yaml`) and training arguments that match `train.py`.
-- **Inspection utilities.** `visualize_seg.py` draws polygon labels over an image, `test.py` uses the Ultralytics annotation visualizer, `inspect_foodseg.py` prints the dataset structure, and `importtorch.py` checks for a CUDA GPU.
-- **Inference script.** `model_test.py` runs prediction on a single image with a 0.25 confidence threshold and saves the annotated result.
+- **Scans a plate.** When the ESP32 load cell reports a stable weight, the scanner captures one image and runs it through the vision pipeline.
+- **Identifies foods.** YOLO11s segmentation finds each food region. A MobileNetV3 classifier trained on Food-101 is available for comparison. Predictions are suggestions that the user confirms.
+- **Estimates portions.** The measured weight is split across foods in proportion to their visible area. This is an estimate, because area is not volume.
+- **Looks up nutrition.** Confirmed foods are matched to USDA reference values.
+- **Keeps a diary.** The app stores meals in SQLite on the phone and backs them up to the scanner server.
+- **Answers questions.** A local model served by Ollama explains the diary. The app computes the numbers and checks the model's answers against them.
 
 ## Architecture
 
-The implemented pipeline is an offline training workflow:
-
 ```mermaid
 flowchart LR
-    A["FoodSeg103<br/>(Hugging Face)"] --> B["convert_foodseg.py<br/>masks to YOLO polygons"]
-    C["category_id.txt"] --> D["build_data_yaml.py"]
-    D --> E["data.yaml"]
-    B --> F["data/<br/>images + labels"]
-    E --> G["train.py<br/>YOLO11s-seg fine-tuning"]
-    F --> G
-    G --> H["best.pt"]
-    H --> I["model_test.py<br/>prediction on an image"]
+    S["ESP32 + HX711<br/>load cell"] -->|serial| B["Scanner server<br/>FastAPI :8000"]
+    C["Camera"] --> B
+    B --> V["YOLO11s segmentation"]
+    B --> N["USDA nutrition<br/>SQLite"]
+    P["Mobile app<br/>Expo, SQLite"] <--> B
+    P <--> G["AI gateway :8100"]
+    G <--> O["Ollama"]
 ```
 
-No runtime application, service or hardware interface exists in the repository. The `.gitignore` mentions transferring weights to a Raspberry Pi, but no deployment code is included.
-
-## Technology Stack
+## Tech stack
 
 | Area | Technologies |
 | --- | --- |
-| Language | Python |
-| AI/ML | Ultralytics YOLO (YOLO11s-seg), PyTorch (CUDA GPU training) |
-| Computer vision | OpenCV, NumPy |
-| Dataset | FoodSeg103 (`EduardoPacheco/FoodSeg103`) through the Hugging Face `datasets` library |
-| Configuration | YAML (`data.yaml`) |
+| Mobile app | React Native, Expo, NativeWind, SQLite |
+| Backend | Python, FastAPI |
+| AI and ML | Ultralytics YOLO11s, PyTorch, MobileNetV3, Ollama, OpenCV |
+| Hardware | ESP32, HX711 load cell, camera, Raspberry Pi (deployment) |
 
-## Project Structure
+## Model results
 
-```
-weights/
-  yolo11s_food_best.pt        Trained YOLO11s-seg food segmentation checkpoint
-yolo_pipeline/
-  scripts/convert_foodseg.py  FoodSeg103 masks to YOLO polygon labels
-  scripts/build_data_yaml.py  category_id.txt to data.yaml
-  category_id.txt             FoodSeg103 category list
-  data.yaml                   Dataset and class configuration for training
-  scripts/train.py            Training configuration and entry point
-  scripts/model_test.py       Prediction on a single image
-  scripts/visualize_seg.py    Draw polygon labels over an image
-  scripts/test.py, inspect_foodseg.py, importtorch.py, extract_local_foodseg.py   Small inspection and environment checks
-  yolo11s-seg.pt              Pretrained base checkpoint used by train.py
-  yolo11n-seg.pt, yolo26n.pt  Additional base checkpoints (not used by any script)
+The MobileNetV3-Large classifier reaches 83.13% top-1 and 95.02% top-5 accuracy on 25,250 Food-101 validation images. Training graphs for both models are in [`Graph and Results`](Graph%20and%20Results).
+
+## Running it
+
+Requires Python with PyTorch, Ultralytics, NumPy, Pillow, OpenCV, httpx and scikit-learn, plus Node.js and [Ollama](https://ollama.com). The commands are for Windows.
+
+```powershell
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install torch torchvision ultralytics numpy pillow opencv-python httpx scikit-learn
+.\venv\Scripts\python.exe -m pip install -r testbench\requirements-testbench.txt
+cd DietaryApp; npm install; cd ..
+ollama pull qwen2.5-coder:3b
 ```
 
-Datasets (`yolo_pipeline/data/`), training runs (`runs/`) and image outputs are excluded by `.gitignore`.
+With [Tailscale](https://tailscale.com) connected, this starts the scanner, the AI gateway and the app:
 
-## How It Works
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start-platego.ps1
+```
 
-1. **Convert the dataset.** For each FoodSeg103 image, the script reads the class mask, extracts the external contour of each class region, normalizes the coordinates to the image size, and writes one polygon per line to a YOLO label file next to the saved JPEG, split into `train` and `val`.
-2. **Configure classes.** `data.yaml` lists the dataset path, the `train` and `val` image folders and the class names.
-3. **Train.** `train.py` loads `yolo11s-seg.pt` and trains on the dataset on GPU device 0, caching images to disk.
-4. **Predict.** `model_test.py` loads trained weights, runs prediction on an image and saves the image with masks and labels drawn.
+To run the scanner on a Raspberry Pi, see [`deploy/pi`](deploy/pi/README.md).
 
-## Setup / Installation
+## Tests
 
-The repository does not include a requirements file. The scripts import `ultralytics`, `torch`, `datasets`, `opencv-python` (`cv2`), `numpy` and `pyyaml`. Training is configured for a CUDA GPU (`device=0`), which `importtorch.py` can confirm.
+```powershell
+.\venv\Scripts\python.exe -m pytest -c testbench/pytest.ini testbench/tests -m "not live"
+.\venv\Scripts\python.exe -m pytest ai_gateway
+cd DietaryApp; npm test
+```
 
-Before running the scripts, review the following, which are visible in the code:
+## Repository layout
 
-- The scripts use relative paths and are written to be run from `yolo_pipeline/`. `convert_foodseg.py` writes to `../data` and `build_data_yaml.py` writes `path: ../yolo_pipeline/data`, whereas the committed `data.yaml` contains `path: ../data`. Confirm that the dataset path resolves correctly for the working directory in use.
-- `model_test.py` loads weights from `runs/segment/food_seg_11s_v2/weights/best.pt` and a local Windows image path. Both should be edited, for example to use `weights/yolo11s_food_best.pt` and a local image.
-- `visualize_seg.py` and `test.py` reference fixed example image paths under `data/`.
-
-## Testing
-
-No automated tests are included. No evaluation results (for example mAP, precision or recall) are stored in the repository, so none are reported here.
-
-## Current Status
-
-**In progress. Partially implemented.**
-
-| Component | State |
+| Folder | Contents |
 | --- | --- |
-| Dataset conversion to YOLO polygon format | Implemented |
-| YOLO11s-seg training configuration | Implemented |
-| Trained segmentation weights | Included, without recorded evaluation metrics |
-| Prediction on a single image | Implemented as a script |
-| Load-cell and sensor integration | Not present in this repository |
-| Weight estimation | Not present |
-| Nutrition lookup or calculation | Not present |
-| Backend, data storage or AI-agent functionality | Not present |
-| Raspberry Pi deployment | Not present |
+| `DietaryApp` | Mobile app |
+| `testbench` | Scanner server, vision pipeline and nutrition lookup |
+| `ai_gateway` | Authenticated gateway to the local model |
+| `Loadcell` | ESP32 firmware |
+| `yolo_pipeline`, `mobilenet_pipeline` | Model training scripts |
+| `weights` | Trained models |
 
-Known inconsistencies in the current pipeline:
+## Limitations
 
-- `convert_foodseg.py` writes every polygon with class `0` (a single generic food class), while `data.yaml` and the included weights use the 103 FoodSeg103 categories. The conversion script as committed does not reproduce the labels the included weights were trained on.
-- `data.yaml` contains a `-1: background` entry produced by the one-based to zero-based offset in `build_data_yaml.py`.
-
-These should be reconciled before the dataset is regenerated or the model is retrained.
-
-## Future Improvements
-
-- Align the conversion script and `data.yaml` so that a fresh run reproduces the training setup, and record the evaluation metrics of the trained model.
-- Add a requirements file and make the scripts independent of the working directory.
-- Integrate a load cell and its reader, and associate measured weight with each segmented item.
-- Add a weight-estimation step and a nutrition mapping from food category and weight.
-- Package inference as a runtime component suitable for the target device.
+- Portion weights split by area are estimates and their accuracy has not been validated.
+- The phone and laptop talk over plain HTTP, so use a private network or Tailscale.
